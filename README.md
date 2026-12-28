@@ -2,12 +2,12 @@
 
 本地 AI 模型聚合网关 —— DeepSeek Harness（DSH）插件：**装一个插件，打开就能用**。内置 **OpenCode 免费 / Kilo / Free.ai / Pollinations 四条免密免费线路**、**10 个平台账号渠道**（登录即用，无需额外组件）、**5 个每日签到 / 免费额度扩展渠道**、模型倍率与一键签到、省 Token 压缩与本地 OpenAI 兼容网关，自带中文管理控制台与用量统计。
 
-- 当前版本：**0.6.5**（秒悟 Meoo 新增「一键签到」：按钮统一显示「一键签到」；已到账直接提示今日已签到，未到账则打开 meoo.com 复用浏览器登录态触发每日登录赠送并轮询到账 500 积分；修正多天累计赠送被误当单日积分的问题。0.6.4 修复 TRAE（字节）绑定后误报「API 密钥无效」：真实账号令牌有效、积分剩余 1655.15，但 TRAE CN 从 2026-12-26 起拒绝第三方客户端请求（HTTP 403 `code=4011 access_rejected [U002]`），现在明确提示这是 TRAE 对非官方接入的限制；0.6.3 魔搭 ModelScope 余额 + 直接签到，移除豆包与商汤小浣熊扩展渠道后保留 5 个扩展渠道；更早版本见 [CHANGELOG.md](CHANGELOG.md)）
-- 适配：**DeepSeek Harness 0.3.0-rc.4**（`engines.dsh: ^0.3.0-rc.4`，仅在这个版本上实际安装验证过；其他版本需重新验收）
+- 当前版本：**0.6.6**（适配最新 DeepSeek Harness 0.4.0-rc.1 并面向未来版本：`engines.dsh` 改为 `>=0.3.0-rc.4`，继续兼容 0.3.0-rc.4，后续 0.5/0.6/1.x 等版本（含预发布）也不会再被版本门禁拦住；修复新版 DSH 提示「新版本要求宿主 ^0.3.0-rc.4，当前运行 0.4.0-rc.1」导致插件不加载的问题。0.6.5 秒悟 Meoo 新增「一键签到」；0.6.4 修复 TRAE（字节）误报「API 密钥无效」；更早版本见 [CHANGELOG.md](CHANGELOG.md)）
+- 适配：**DeepSeek Harness 0.3.0-rc.4 及更高版本**（`engines.dsh: >=0.3.0-rc.4`；0.6.6 已在 0.4.0-rc.1 上实际加载并验证网关、模型目录与宿主诊断；若未来 DSH 改动核心插件 API，仍需跟随适配代码）
 - 技术形态：纯 ESM JavaScript，无 npm 运行时依赖，无构建步骤；`vendor/channel-pack/` 内置 channel-pack 运行时（第三方 MIT 组件；为通过 GitHub 密钥扫描，对 `pack.js` 中 3 处公开客户端常量做了运行时等价编码，其余字节一致，见 `vendor/channel-pack/NOTICE.md`）；`vendor/model-gateway/` 内置 5 个扩展渠道所需适配器与本地转发 shim（复制并适配自 `dsh-connect-model-gateway` 0.16.1，MIT，见 `vendor/model-gateway/NOTICE.md`）；`src/token-saver.js` 与 `src/local-optimize.js` 基于第三方 MIT 组件（MIT；RTK 部分 Apache-2.0，见 `vendor/opencode-client/NOTICE.md`）
 - 许可：MIT（见 [LICENSE](LICENSE)；内置的 `vendor/channel-pack/`、`vendor/model-gateway/` 与 `vendor/opencode-client/` 另有其 LICENSE 与 NOTICE）
 - 数据目录：`%USERPROFILE%\.dsh\free-model-hub\`（受 `DSH_HOME` 环境变量影响），其中 `extended-accounts.json` 保存扩展渠道账号/凭据/模型缓存；10 个共享账号渠道**共享** `%USERPROFILE%\.dsh\channel-pack\state.json` 与 DSH 凭据库
-- 验收状态：0.6.5 隔离自测确定性 **137/137 通过**（新增 Meoo 一键签到 mock 用例：首次无赠送 → 打开后轮询到账 500 积分）；真实 Meoo 账号验证 `checkIn` 返回今日已签到、登录赠送 500 分；0.6.4 真实绑定 TRAE 账号验证 `GetUserInfo` 200（令牌有效）、积分余额 1655.15、签到状态已签，聊天接口 HTTP 403 `code=4011 access_rejected [U002]` 返回明确的「TRAE 上游拒绝第三方客户端请求」提示（类型 `api_error`，不再误报密钥无效）；0.6.3 真实 ModelScope 账号余额 300 魔粒、签到接口返回今日已签到（已领 250 魔粒）；UI fake-React 冒烟 0.6.3 **250/250 通过**。更早验收记录见 [CHANGELOG.md](CHANGELOG.md) 与交接文档。
+- 验收状态：0.6.6 在 DeepSeek Harness 0.4.0-rc.1 上安装热重载通过（网关 `/health` 200、`/v1/models` 191 条、宿主诊断 `hostModels=45` 且扩展渠道 `modelscope=24 / cloudflare=24 / meoo=5 / workbuddy=37 / lingxi=16`、`resolvedErrors=[]`）；0.6.6 隔离自测确定性 **137/137 通过**（含 Meoo 一键签到 mock 用例）；真实 Meoo 账号验证 `checkIn` 返回今日已签到、登录赠送 500 分；0.6.4 真实绑定 TRAE 账号返回明确的「TRAE 上游拒绝第三方客户端请求」提示（类型 `api_error`，不再误报密钥无效）；UI fake-React 冒烟 0.6.3 **250/250 通过**。更早验收记录见 [CHANGELOG.md](CHANGELOG.md) 与交接文档。
 - **上架 / 发布给别人用**：请看 [RELEASING.md](RELEASING.md)（GitHub、GitHub Release、dsh-market、DSH 官方发现页索引源的完整步骤）。**接手开发 / 换电脑继续做，请先读 [交接文档 docs/HANDOFF.md](docs/HANDOFF.md)**。
 
 ## 目录结构
@@ -24,7 +24,7 @@
 | `docs/` | `DETAIL.md` 详情文档、`HANDOFF.md` 交接文档、`preview.svg` 预览图 |
 | `locale/` | 界面文案 |
 | `cordis.patch.yml` | DSH 插件声明 |
-| `dist/dsh-free-model-hub-0.6.5.tgz` | **最终安装包（Release 附件 / 手动安装用）** |
+| `dist/dsh-free-model-hub-0.6.6.tgz` | **最终安装包（Release 附件 / 手动安装用）** |
 | `LICENSE` / `CHANGELOG.md` / `RELEASING.md` | MIT 许可、更新日志、上架发布指南（GitHub / dsh-market / DSH 发现索引） |
 | `scripts/build.ps1` | 重新打包脚本（Windows，使用系统 `tar.exe`） |
 | `scripts/selftest.mjs` | 自测脚本（不进安装包） |
@@ -105,10 +105,10 @@
 
 **方式 1：dsh-market 插件市场一键装**（收录后）——在 dsh-market 里搜 `FreeModel Hub` → 安装（市场会优先用 GitHub Release 的预构建 tgz，或直接装仓库源码）。
 
-**方式 2：手动安装 tgz**——到 GitHub Releases 下载 `dsh-free-model-hub-0.6.5.tgz` → 打开 DSH → 插件管理 → 安装本地包（或把包路径交给插件管理工具）。有 `dsh` CLI 时可执行：
+**方式 2：手动安装 tgz**——到 GitHub Releases 下载 `dsh-free-model-hub-0.6.6.tgz` → 打开 DSH → 插件管理 → 安装本地包（或把包路径交给插件管理工具）。有 `dsh` CLI 时可执行：
 
 ```
-dsh plugin --profile <profile> add https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.6.5/dsh-free-model-hub-0.6.5.tgz
+dsh plugin --profile <profile> add https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.6.6/dsh-free-model-hub-0.6.6.tgz
 ```
 
 **方式 3：DSH 官方「发现」页索引源**——插件 → 打开「自定义插件索引」实验开关 → 发现 → 添加索引源 → 填：
@@ -125,7 +125,7 @@ dsh plugin --profile <profile> add github:Allusiro/dsh-free-model-hub
 
 也可以直接把 `https://github.com/Allusiro/dsh-free-model-hub` 发给 DSH 让它安装（纯 JS，无构建步骤、无 npm 运行时依赖）。如果某个宿主把它当成完整 `https://` Git 地址去 `git clone`，那种情况下才需要本机有 Git；推荐用上面的 `github:` 写法或让 DSH 转换。
 
-**方式 5：U 盘 / 拷文件夹**——整个 `FreeModel Hub` 文件夹拷走，在目标电脑按方式 2 安装其中的 `dist\dsh-free-model-hub-0.6.5.tgz` 即可。**必须重新安装插件**：本机 profile 的依赖记录的是本机 `E:` 绝对路径，拷 profile 无效也不该拷。
+**方式 5：U 盘 / 拷文件夹**——整个 `FreeModel Hub` 文件夹拷走，在目标电脑按方式 2 安装其中的 `dist\dsh-free-model-hub-0.6.6.tgz` 即可。**必须重新安装插件**：本机 profile 的依赖记录的是本机 `E:` 绝对路径，拷 profile 无效也不该拷。
 
 安装后：
 

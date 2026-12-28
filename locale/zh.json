@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "FreeModel Hub",
-    "description": "在 DeepSeek Harness 内直接使用免费 AI 模型：免密免费线路、平台账号登录、7 个每日签到免费额度渠道、模型倍率与一键签到、Token 压缩，以及本地 OpenAI 兼容网关；装一个插件即可用，无需额外配置。",
+    "description": "在 DeepSeek Harness 内直接使用免费 AI 模型：免密免费线路、平台账号登录、5 个每日签到免费额度渠道、模型倍率与一键签到、Token 压缩，以及本地 OpenAI 兼容网关；装一个插件即可用，无需额外配置。",
     "detail": "把多条免费上游聚合成一个 OpenAI 兼容入口：auto 模型自动降级到可用线路，账号渠道与每日签到 / 免费 API 渠道用平台账号或 API Key 即可直接调用对应免费模型；DSH 对话与外部应用（填网关地址/Key 即可）共用同一套路由与统计。"
   }
 }

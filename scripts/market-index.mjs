@@ -144,7 +144,7 @@ const indexObject = {
           version,
           publishTimestamp: timestamp,
           source,
-          engines: { dsh: pkg.engines?.dsh || '^0.3.0-rc.4' },
+          engines: { dsh: pkg.engines?.dsh || '>=0.3.0-rc.4' },
         },
       ],
     },

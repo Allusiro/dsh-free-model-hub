@@ -1,6 +1,6 @@
 {
   "name": "dsh-free-model-hub",
-  "version": "0.6.5",
+  "version": "0.6.6",
   "type": "module",
   "license": "MIT",
   "author": "FreeModel Hub contributors",
@@ -38,7 +38,7 @@
     "LICENSE"
   ],
   "engines": {
-    "dsh": "^0.3.0-rc.4",
+    "dsh": ">=0.3.0-rc.4",
     "node": ">=22.0.0"
   },
   "peerDependencies": {

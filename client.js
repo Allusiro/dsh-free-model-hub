@@ -391,7 +391,7 @@ window.__ModuleLoader__.load({
           h('h2', null, 'FreeModel Hub'),
           h('p', { className: 'fmh_sub' }, '本地 AI 模型聚合网关 · 免费线路自动降级 · 账号渠道 · BYOK 自定义模型')),
         h('div', { className: 'fmh_heroright' },
-          h('span', { className: 'fmh_ver' }, 'v0.6.5'),
+          h('span', { className: 'fmh_ver' }, 'v0.6.6'),
           h('span', { className: 'fmh_statuspill ' + (enabled ? 'on' : 'off') },
             h('span', { className: 'dot' }),
             enabled ? '运行中' : '已停用'),
@@ -748,8 +748,8 @@ window.__ModuleLoader__.load({
         h('div', { className: 'fmh_card' },
           h('h3', null, '关于'),
           h('div', { className: 'fmh_about' },
-            h('div', null, 'FreeModel Hub v0.6.5'),
-            h('div', null, '适配 DeepSeek Harness 0.3.0-rc.4'),
+            h('div', null, 'FreeModel Hub v0.6.6'),
+            h('div', null, '适配 DeepSeek Harness 0.3.0-rc.4 及更高版本'),
             h('div', null, '本地 AI 模型聚合网关 · 免费线路自动降级 · 账号渠道 · BYOK 自定义模型'))))
     }
 

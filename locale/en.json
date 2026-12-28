@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "FreeModel Hub",
-    "description": "Use free AI models directly inside DeepSeek Harness: keyless free lanes, platform account logins, 7 daily check-in free-credit providers, model multipliers and one-click check-in, token saving, and a local OpenAI-compatible gateway. Install one plugin and go—no extra setup.",
+    "description": "Use free AI models directly inside DeepSeek Harness: keyless free lanes, platform account logins, 5 daily check-in free-credit providers, model multipliers and one-click check-in, token saving, and a local OpenAI-compatible gateway. Install one plugin and go—no extra setup.",
     "detail": "One OpenAI-compatible entry point over many free upstreams: the auto model fails over to an available lane, the account channels plus daily check-in / free API providers add free models behind platform accounts or API keys, and both DSH conversations and external apps (point them at the gateway URL and key) share the same routing and statistics."
   }
 }
