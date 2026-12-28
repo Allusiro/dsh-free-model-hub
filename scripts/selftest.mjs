@@ -257,12 +257,13 @@ async function main() {
   }
   apply(ctx)
   check('adapter registered on free-model-hub', captured.providers?.includes('free-model-hub'))
-  const extendedProviderIds = ['modelscope', 'cloudflare', 'meoo', 'workbuddy', 'lingxi', 'xiaohuanxiong', 'doubao']
-  check('7 extended channels registered as separate DSH providers (like TRAE)',
+  const extendedProviderIds = ['modelscope', 'cloudflare', 'meoo', 'workbuddy', 'lingxi']
+  check('5 extended channels registered as separate DSH providers (like TRAE)',
     extendedProviderIds.every(id => captured.adapters[id]) && captured.providerGroups.length >= 2
     && captured.adapters.modelscope?.providerInfo('modelscope')?.name === '魔搭 ModelScope (阿里)'
     && captured.adapters.meoo?.providerInfo('meoo')?.name === '秒悟 Meoo (阿里)'
-    && captured.adapters.doubao?.providerInfo('doubao')?.name === '豆包 (字节)')
+    && captured.adapters.lingxi?.providerInfo('lingxi')?.name === 'WPS 灵犀 (金山办公)'
+    && !captured.adapters.doubao && !captured.adapters.xiaohuanxiong)
   check('configurable provider declared', captured.configurable?.[0]?.provider === 'free-model-hub'
     && captured.configurable?.[0]?.settingsNs === 'settings.freeModelHub')
   check('model discovery registered', !!captured.discovery?.discover)
@@ -854,22 +855,43 @@ async function main() {
       && provMod.parseAccountModelId('account/modelscope/Qwen/Qwen3-Test')?.model === 'Qwen/Qwen3-Test')
 
     const initExt = await invokeApi(handler, 'GET', '/api/free-model-hub/extended/state')
-    check('GET /extended/state lists 7 providers (all unconfigured initially)', initExt.status === 200
-      && initExt.json?.state?.providers?.length === 7
+    check('GET /extended/state lists 5 providers (removed 豆包 and 商汤小浣熊)', initExt.status === 200
+      && initExt.json?.state?.providers?.length === 5
       && initExt.json.state.providers.every(p => p.state === 'unconfigured' && Array.isArray(p.accounts) && Array.isArray(p.models))
-      && ['modelscope', 'cloudflare', 'meoo', 'workbuddy', 'lingxi', 'xiaohuanxiong', 'doubao'].every(id => initExt.json.state.providers.some(p => p.id === id)),
+      && ['modelscope', 'cloudflare', 'meoo', 'workbuddy', 'lingxi'].every(id => initExt.json.state.providers.some(p => p.id === id))
+      && !initExt.json.state.providers.some(p => ['doubao', 'xiaohuanxiong'].includes(p.id)),
       `status=${initExt.status}`)
 
     const realFetch = globalThis.fetch
     const extCalls = []
     let msChatAttempts = 0
+    let msDailyClaimed = false
+    const msToday = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
     const CF_ACCOUNT = 'acc1234567890abcd'
     globalThis.fetch = async (url, init = {}) => {
       const u = String(url)
       extCalls.push({ url: u, method: init.method || 'GET', headers: init.headers || {}, body: typeof init.body === 'string' ? init.body : '' })
+      if (u === 'https://www.modelscope.cn/openapi/v1/magicubes/balance') {
+        return new Response(JSON.stringify({ success: true, data: {
+          total_balance: 300, available_balance: msDailyClaimed ? 300 : 100,
+          frozen_amount: 0, is_disabled: false,
+        } }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (u.startsWith('https://www.modelscope.cn/openapi/v1/magicubes/transactions')) {
+        return new Response(JSON.stringify({ success: true, data: { total: msDailyClaimed ? 1 : 0, records: msDailyClaimed ? [
+          { type: 'EARN', rule_key: 'daily_active', total_amount: 200, gmt_created: msToday + ' 10:00:00' },
+        ] : [] } }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (u === 'https://www.modelscope.cn/api/v1/users/login/info') {
+        msDailyClaimed = true
+        return new Response(JSON.stringify({ Code: 200, Data: { NickName: 'tester' } }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
       if (u.startsWith('https://api-inference.modelscope.cn/v1/models')) {
         return new Response(JSON.stringify({ object: 'list', data: [
-          { id: 'Qwen/Qwen3-Test' }, { id: 'deepseek-ai/DeepSeek-Test' }, { id: 'BAAI/bge-embedding' },
+          { id: 'Qwen/Qwen3-Test' }, { id: 'deepseek-ai/DeepSeek-Test' }, { id: 'Qwen/Qwen3.5-397B-A17B' },
+          { id: 'Qwen/Qwen3-Test:auto' }, { id: 'deepseek-ai/DeepSeek-Test:auto' },
+          { id: 'Qwen/Qwen3.5-27B' }, { id: 'Qwen/Qwen4-35B-A3B' },
+          { id: 'BAAI/bge-embedding' },
         ] }), { status: 200, headers: { 'content-type': 'application/json' } })
       }
       if (u === 'https://api-inference.modelscope.cn/v1/chat/completions') {
@@ -951,13 +973,19 @@ async function main() {
 
       const addMs = await invokeApi(handler, 'POST', '/api/free-model-hub/extended/credentials', { provider: 'modelscope', values: { apiKey: 'ms-test-token' } })
       const msView = addMs.json?.state?.providers?.find(p => p.id === 'modelscope')
-      check('POST /extended/credentials ModelScope verifies + lists chat models (filters embedding)', addMs.status === 200
-        && msView?.state === 'ready' && msView?.modelCount === 2 && msView?.accounts?.length === 1
-        && msView.models.some(m => m.id === 'Qwen/Qwen3-Test') && !msView.models.some(m => /embedding/.test(m.id))
+      check('POST /extended/credentials ModelScope verifies + lists chat models (filters embedding, :auto duplicates, ≤200B models)', addMs.status === 200
+        && msView?.state === 'ready' && msView?.modelCount === 3 && msView?.accounts?.length === 1
+        && msView?.quota?.remaining === 100 && msView?.quota?.total === 300
+        && msView.models.some(m => m.id === 'Qwen/Qwen3-Test')
+        && msView.models.some(m => m.id === 'Qwen/Qwen3.5-397B-A17B')
+        && !msView.models.some(m => /embedding|:auto$|27B|35B/i.test(m.id))
         && msView.models.every(m => m.contextWindow >= 131072),
-        JSON.stringify({ status: addMs.status, state: msView?.state, count: msView?.modelCount }))
-      check('ModelScope probe/listModels sent Bearer token', extCalls.some(c => c.url.startsWith('https://api-inference.modelscope.cn/v1/models')
-        && String(c.headers.authorization || c.headers.Authorization || '') === 'Bearer ms-test-token'))
+        JSON.stringify({ status: addMs.status, state: msView?.state, count: msView?.modelCount, quota: msView?.quota, ids: msView?.models?.map(m => m.id) }))
+      check('ModelScope probe/listModels sent Bearer token and real quota is loaded from magicubes balance',
+        extCalls.some(c => c.url.startsWith('https://api-inference.modelscope.cn/v1/models')
+          && String(c.headers.authorization || c.headers.Authorization || '') === 'Bearer ms-test-token')
+        && extCalls.some(c => c.url === 'https://www.modelscope.cn/openapi/v1/magicubes/balance'
+          && String(c.headers.Cookie || c.headers.cookie || '').includes('m_session_id=ms-test-token')))
 
       const addCf = await invokeApi(handler, 'POST', '/api/free-model-hub/extended/credentials', { provider: 'cloudflare', values: { accountId: CF_ACCOUNT, apiKey: 'cf-token-test' } })
       const cfView = addCf.json?.state?.providers?.find(p => p.id === 'cloudflare')
@@ -1031,7 +1059,7 @@ async function main() {
         `think=${msAdapterThink} text=${msAdapterText} types=${msAdapterChunks.map(c => c.type).join(',')}`)
       const emitFor = (providerId) => captured.events.filter(e => e.name === 'llm/models-updated' && e.args?.[0] === providerId).length
       const emittedAfterLogin = emitFor('modelscope')
-      check('llm/models-updated broadcast for free-model-hub + all 7 extended providers after login',
+      check('llm/models-updated broadcast for free-model-hub + all 5 extended providers after login',
         emittedAfterLogin >= 1 && ['free-model-hub', ...extendedProviderIds].every(p => emitFor(p) >= 1),
         `free=${emitFor('free-model-hub')} ms=${emittedAfterLogin} providers=${extendedProviderIds.map(p => `${p}:${emitFor(p)}`).join(',')}`)
 
@@ -1058,11 +1086,25 @@ async function main() {
         `status=${gwStream.status} body=${String(gwStream.text).slice(0, 140)}`)
 
       const msCheck = await invokeApi(handler, 'POST', '/api/free-model-hub/extended/checkin', { provider: 'modelscope' })
-      check('POST /extended/checkin ModelScope reports manual-login note', msCheck.status === 200
+      check('POST /extended/checkin ModelScope triggers direct daily check-in and credits 200 魔粒',
+        msCheck.status === 200
         && msCheck.json?.result?.supported === true
-        && msCheck.json?.result?.results?.[0]?.unavailable === true
-        && /魔粒/.test(String(msCheck.json?.result?.results?.[0]?.detail || '')),
-        JSON.stringify(msCheck.json?.result || {}).slice(0, 180))
+        && msCheck.json?.result?.claimed === 1 && msCheck.json?.result?.credit === 200
+        && /签到成功，到账 200 魔粒/.test(String(msCheck.json?.result?.detail || ''))
+        && extCalls.some(c => c.url === 'https://www.modelscope.cn/api/v1/users/login/info'
+          && String(c.headers.Cookie || c.headers.cookie || '').includes('m_session_id=ms-test-token')),
+        JSON.stringify(msCheck.json?.result || {}).slice(0, 240))
+      const msViewAfter = (await invokeApi(handler, 'GET', '/api/free-model-hub/extended/state')).json?.state?.providers?.find(p => p.id === 'modelscope')
+      check('ModelScope quota refreshes after check-in (100 -> 300) and lastCheckIn recorded',
+        msViewAfter?.quota?.remaining === 300 && msViewAfter?.quota?.total === 300
+        && msViewAfter?.lastCheckIn?.claimed === 1 && msViewAfter?.lastCheckIn?.credit === 200,
+        JSON.stringify({ quota: msViewAfter?.quota, lastCheckIn: msViewAfter?.lastCheckIn }))
+      const msCheckAgain = await invokeApi(handler, 'POST', '/api/free-model-hub/extended/checkin', { provider: 'modelscope' })
+      check('second ModelScope check-in the same day reports already checked in without re-granting',
+        msCheckAgain.status === 200 && msCheckAgain.json?.result?.claimed === 0
+        && msCheckAgain.json?.result?.already === 1 && msCheckAgain.json?.result?.credit === 0
+        && /今日已签到/.test(String(msCheckAgain.json?.result?.detail || '')),
+        JSON.stringify(msCheckAgain.json?.result || {}).slice(0, 200))
 
       const offCf = await invokeApi(handler, 'POST', '/api/free-model-hub/extended/provider', { provider: 'cloudflare', enabled: false })
       check('POST /extended/provider disables provider and rebuilds rows', offCf.status === 200

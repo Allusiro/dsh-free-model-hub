@@ -187,12 +187,12 @@ window.__ModuleLoader__.load({
 .fmh_skel{position:relative;overflow:hidden;border-radius:12px;background:color-mix(in srgb,var(--fmh-bg2) 60%,transparent);border:1px solid color-mix(in srgb,var(--fmh-border1) 60%,transparent);min-height:64px}
 .fmh_skel::after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(100deg,transparent 30%,color-mix(in srgb,var(--fmh-bg1) 55%,transparent) 50%,transparent 70%);transform:translateX(-100%);animation:fmh-shine 1.8s ease-in-out infinite}
 @keyframes fmh-shine{to{transform:translateX(100%)}}
-.fmh_toast{position:fixed;top:16px;right:16px;z-index:1000;display:flex;flex-direction:column;gap:8px;max-width:340px}
-.fmh_toast .item{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:11px;border:1px solid var(--fmh-border2);background:color-mix(in srgb,var(--fmh-bg2) 94%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 7%),0 14px 40px rgb(0 0 0 / 26%);font-size:12.5px;color:var(--fmh-label);animation:fmh-rise .3s cubic-bezier(.16,1,.3,1)}
+.fmh_toast{position:fixed;inset:0;z-index:1000;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px;pointer-events:none}
+.fmh_toast .item{pointer-events:auto;display:flex;align-items:center;justify-content:center;gap:8px;padding:14px 22px;max-width:min(560px,88vw);border-radius:13px;border:1px solid var(--fmh-border2);background:color-mix(in srgb,var(--fmh-bg2) 96%,transparent);box-shadow:inset 0 1px 0 rgb(255 255 255 / 8%),0 20px 60px rgb(0 0 0 / 38%);font-size:14px;line-height:1.55;text-align:center;color:var(--fmh-label);animation:fmh-pop .26s cubic-bezier(.16,1,.3,1)}
 .fmh_toast .item.ok{border-left:3px solid var(--fmh-success)}
 .fmh_toast .item.err{border-left:3px solid var(--fmh-error)}
 .fmh_toast .item.warn{border-left:3px solid var(--fmh-warn)}
-@keyframes fmh-rise{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes fmh-pop{from{opacity:0;transform:translateY(6px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
 .fmh_fold{border-top:1px dashed color-mix(in srgb,var(--fmh-border1) 85%,transparent);padding-top:10px;display:flex;flex-direction:column;gap:8px;margin-top:4px}
 .fmh_foldbtn{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;color:var(--fmh-label2);background:transparent;border:0;cursor:pointer;font-family:inherit;padding:0;transition:color .15s ease}
 .fmh_foldbtn:hover{color:var(--fmh-label)}
@@ -391,7 +391,7 @@ window.__ModuleLoader__.load({
           h('h2', null, 'FreeModel Hub'),
           h('p', { className: 'fmh_sub' }, '本地 AI 模型聚合网关 · 免费线路自动降级 · 账号渠道 · BYOK 自定义模型')),
         h('div', { className: 'fmh_heroright' },
-          h('span', { className: 'fmh_ver' }, 'v0.6.1'),
+          h('span', { className: 'fmh_ver' }, 'v0.6.3'),
           h('span', { className: 'fmh_statuspill ' + (enabled ? 'on' : 'off') },
             h('span', { className: 'dot' }),
             enabled ? '运行中' : '已停用'),
@@ -748,7 +748,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'fmh_card' },
           h('h3', null, '关于'),
           h('div', { className: 'fmh_about' },
-            h('div', null, 'FreeModel Hub v0.6.1'),
+            h('div', null, 'FreeModel Hub v0.6.3'),
             h('div', null, '适配 DeepSeek Harness 0.3.0-rc.4'),
             h('div', null, '本地 AI 模型聚合网关 · 免费线路自动降级 · 账号渠道 · BYOK 自定义模型'))))
     }
@@ -2574,9 +2574,7 @@ window.__ModuleLoader__.load({
         const enabledAccounts = accounts.filter(a => a && a.enabled !== false).length
         const loginPhrase = p.id === 'meoo'
           ? '请点「打开登录页」在浏览器里登录 meoo.com；登录完成后本页会自动检测到账号。'
-          : p.id === 'doubao'
-            ? '登录窗口会在首次轮询时打开（如果没弹出，请允许弹窗或点「打开登录页」）。用豆包 App 扫码后会自动识别账号。'
-            : '已尝试在新窗口打开登录页；若没有弹出，请点「打开登录页」或复制链接。登录完成后会自动刷新账号列表。'
+          : '已尝试在新窗口打开登录页；若没有弹出，请点「打开登录页」或复制链接。登录完成后会自动刷新账号列表。'
         return h('article', {
           className: 'fmh_chan' + (state === 'disabled' ? ' off' : '') + (open ? ' open' : ''),
           key: p.id,
@@ -2878,7 +2876,7 @@ window.__ModuleLoader__.load({
                 onClick: oneClickCheckin,
               }, busyKey === 'claimall' ? '签到中…' : '一键签到'),
               h(Btn, { mini: true, ghost: true, onClick: refreshAll }, '刷新账号状态'))),
-          h('p', { className: 'fmh_note' }, '账号渠道（channel-pack）在宿主里只能运行一个实例：若 DSH 已安装 开源组件 等带账号渠道的插件，FreeModel Hub 会自动共享它的通道与登录凭据（~/.dsh/channel-pack），不会重复启动；否则由 FreeModel Hub 自带的 channel-pack 提供。下方另内置 7 个「每日签到 / 免费 API」扩展渠道（魔搭 ModelScope、Cloudflare Workers AI、秒悟 Meoo、WorkBuddy、WPS 灵犀、商汤小浣熊、豆包），由插件自有运行时直接接管，不依赖 channel-pack，也不需要宿主 connection 服务。模型在模型选择器中以 account/<渠道>/<模型> 出现，右侧开关可一键隐藏全部账号渠道模型。'),
+          h('p', { className: 'fmh_note' }, '账号渠道（channel-pack）在宿主里只能运行一个实例：若 DSH 已安装 开源组件 等带账号渠道的插件，FreeModel Hub 会自动共享它的通道与登录凭据（~/.dsh/channel-pack），不会重复启动；否则由 FreeModel Hub 自带的 channel-pack 提供。下方另内置 5 个「每日签到 / 免费 API」扩展渠道（魔搭 ModelScope、Cloudflare Workers AI、秒悟 Meoo、WorkBuddy、WPS 灵犀、商汤小浣熊、豆包），由插件自有运行时直接接管，不依赖 channel-pack，也不需要宿主 connection 服务。模型在模型选择器中以 account/<渠道>/<模型> 出现，右侧开关可一键隐藏全部账号渠道模型。'),
           info && info.error ? h('div', { className: 'fmh_callout err' }, String(info.error)) : null,
           !available ? h('div', { className: 'fmh_callout err' }, '共享账号渠道（channel-pack）暂不可用：未获取到宿主 connection 服务，上方共享渠道的登录/启停暂时不可用（模型调用不受影响）。下方「每日签到 / 免费 API 渠道」由插件自有运行时提供，不受影响，可正常登录和使用。面板每 0.5 秒会自动重试获取；若长时间如此，请确认 DSH 已正常登录，或重新打开本设置页。') : null,
           psError ? h('div', { className: 'fmh_note', style: { color: 'var(--fmh-error)' } }, 'provider.status 读取失败：' + psError) : null),
@@ -2923,7 +2921,7 @@ window.__ModuleLoader__.load({
             : visibleExtProviders.length === 0
               ? h('div', { className: 'fmh_empty' }, extProviders.length === 0 ? '暂无扩展渠道信息' : '没有符合筛选条件的扩展渠道。')
               : h('div', { className: 'fmh_dir' }, visibleExtProviders.map(p => renderExtProvider(p))),
-          h('p', { className: 'fmh_note', style: { margin: '8px 0 0' } }, '扩展渠道模型在模型选择器中以 account/<渠道>/<模型> 出现。魔搭、Cloudflare 只需粘贴 API Key；秒悟、WorkBuddy、WPS 灵犀、小浣熊、豆包支持网页 / 扫码登录。每日奖励规则以各平台官方当前活动为准；需在官网手动领取或完成验证的渠道已提供「官网」入口。')),
+          h('p', { className: 'fmh_note', style: { margin: '8px 0 0' } }, '扩展渠道模型在模型选择器中以 account/<渠道>/<模型> 出现。魔搭、Cloudflare 只需粘贴 API Key；秒悟、WorkBuddy、WPS 灵犀支持网页登录。每日奖励规则以各平台官方当前活动为准；每日奖励状态与余额以账号实际返回为准。')),
         // ── 全局：积分自动化与用量徽标 ──
         h('div', { className: 'fmh_card' },
           h('div', { className: 'fmh_row between' },

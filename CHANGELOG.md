@@ -2,6 +2,26 @@
 
 本文件记录面向使用者的主要变更；每版的完整实现、调试与实测记录见 `docs/HANDOFF.md`。
 
+## 0.6.3 (2026-12-28)
+
+魔搭 ModelScope 余额 / 直接签到，以及移除不可用的豆包、商汤小浣熊扩展渠道：
+
+- **ModelScope 真实余额显示**：接入官方魔粒余额接口 `GET https://www.modelscope.cn/openapi/v1/magicubes/balance`（使用访问令牌作为 `m_session_id` Cookie），账号卡片由「余额 —」变为实时显示可用 / 总魔粒（本机真实账号 300 魔粒）；余额读取失败时显示原因，不影响模型目录。
+- **ModelScope 一键签到**：新增直达每日登录发放的签到能力——先查 `/openapi/v1/magicubes/transactions` 今日是否已有 `daily_active` / `aliyun_bindlogin` 魔粒流水；已签则直接返回「今日已签到，今日已领 N 魔粒」；未签则请求 `/api/v1/users/login/info` 触发登录发放，再读流水统计到账魔粒（200 / 250）并刷新余额。卡片和页头「一键签到」均可调用；重复点击不会重复发奖。
+- **移除豆包、商汤小浣熊扩展渠道**：两者依赖独立浏览器抓登录态；实测豆包登录窗口会因残留 `DevToolsActivePort` / 重复弹窗导致登录后抓不到账号，商汤小浣熊登录页有服务协议与扫码门槛且无法稳定完成登录。按用户要求从扩展渠道列表、提供方注册、UI 文案中移除；扩展渠道由 7 个精简为 **5 个**（魔搭 ModelScope、Cloudflare Workers AI、秒悟 Meoo、WorkBuddy、WPS 灵犀）；状态版本升到 `v4`，升级时自动清理旧的 `doubao` / `xiaohuanxiong` 状态。
+- **迁移**：`extended-accounts.json` 版本 `v3 → v4`，重置 ModelScope 额度缓存并强制重新读取余额；`client.js` 同步移除豆包/小浣熊说明文案。
+- **验证**：隔离自测确定性 **136/136 通过**（新增 ModelScope 余额读取、一键签到到账 200、重复签到幂等断言；渠道数量与移除断言更新），live 探针 **10/12** 有输出（Kilo / OpenCode 上游波动，auto 降级成功）；UI fake-React 冒烟 **250/250 全部通过**（版本号 `v0.6.3`）；真实 ModelScope 账号余额 300 魔粒、签到返回今日已签到（今日已领 250 魔粒）；构建安装到本机 DSH profile 并验证。
+
+## 0.6.2 (2026-12-28)
+
+魔搭 ModelScope 模型目录精简与全局提示弹窗居中：
+
+- **删除 `:auto` 重复项**：ModelScope 官方 `/v1/models` 会同时返回基础模型和 `:auto` 路由别名（同一模型出现两次，目录显得杂乱）；ModelScope 适配器在 `probe()` 与 `listModels()` 统一过滤所有 `:auto` 结尾条目。
+- **删除 ≤200B 小模型**：过滤名称显式标注参数规模 ≤200B 的模型（如 27B、35B-A3B、122B、29B、32B、21B、0.3B）及 `mini` / `lite` / `tiny` / `small` 小模型，保留未标注参数量的前沿模型（DeepSeek-V4 系列、Kimi-K3.1-Pro、GLM-5.2 等）与 >200B 模型（Qwen3.5-397B-A17B、InternVL3_5-241B-A28B、ERNIE-4.5-300B-A47B-PT）。真实 ModelScope 账号目录由 112 条精简为 **24 条**。
+- **旧缓存自动迁移**：`extended-accounts.js` 状态版本升到 `v3`，升级后首次启动清空旧 ModelScope 模型缓存并重新拉取过滤后的目录，旧缓存里的 `:auto` 与小模型不会残留。
+- **提示弹窗移到屏幕正中心**：`client.js` 的 `.fmh_toast` 从右上角改为 `position:fixed;inset:0` 居中布局，提示项最大宽度 560px、字号 14px、居中多行换行并新增弹出缩放动画，成功/错误/警告提示都更清晰可读。
+- **验证**：隔离自测确定性 **134/134** 通过（更新 ModelScope 用例覆盖 `:auto` / ≤200B / embedding 过滤），live 探针 **11/12** 有输出（OpenCode 当前出口 IP 429，auto 正常降级 Kilo）；UI fake-React 冒烟 **251/251** 通过；真实 ModelScope 账号目录过滤后 24 条、`:auto` 0 条、≤200B 0 条；构建安装到本机 DSH profile 并验证。
+
 ## 0.6.1 (2026-12-28)
 
 重做免费线路，解决「免费线路全坏 / 没有 上游客户端 的 DeepSeek V4.1 Flash」问题：

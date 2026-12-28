@@ -53,7 +53,7 @@ const STORE_FILE = 'extended-accounts.json'
 const MIN_CONTEXT = 131072
 const REFRESH_TTL_MS = 30_000
 const MAX_MODELS = 160
-const STATE_VERSION = 2
+const STATE_VERSION = 4
 
 const DEFAULT_STATE = () => ({ version: STATE_VERSION, providers: {} })
 
@@ -138,7 +138,11 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     return current
   }
 
-  /** 0.4.3：清空旧版 Meoo 富目录缓存的时间戳，启动时强制从网关重新拉取真实可用模型。 */
+  /**
+   * 0.4.3：清空旧版 Meoo 富目录缓存的时间戳；
+   * 0.6.2：清空 ModelScope 旧缓存（去掉 :auto 与 ≤200B 模型）；
+   * 0.6.3：强制刷新 ModelScope 余额/签到信息，移除已下线的豆包与商汤小浣熊扩展渠道状态。
+   */
   function migrateState() {
     const state = rawState()
     const version = Number(state.version) || 1
@@ -148,6 +152,23 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     if (meoo && typeof meoo === 'object') {
       meoo.lastRefreshAt = 0
       meoo.modelsUpdatedAt = 0
+    }
+    const modelscope = state.providers && state.providers.modelscope
+    if (modelscope && typeof modelscope === 'object') {
+      if (version < 3) modelscope.models = []
+      if (Array.isArray(modelscope.accounts)) {
+        for (const acc of modelscope.accounts) {
+          if (!acc || typeof acc !== 'object') continue
+          acc.quota = null
+          acc.quotaError = ''
+        }
+      }
+      modelscope.lastRefreshAt = 0
+      modelscope.modelsUpdatedAt = 0
+    }
+    if (state.providers && typeof state.providers === 'object') {
+      delete state.providers.doubao
+      delete state.providers.xiaohuanxiong
     }
     store.set(state)
   }
@@ -198,8 +219,6 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     meoo: createMeooAdapter(),
     workbuddy: createWorkBuddyAdapter({ warn }),
     lingxi: createLingxiAdapter(),
-    xiaohuanxiong: createRaccoonAdapter(),
-    doubao: createDoubaoAdapter(),
   }
 
   // WorkBuddy / Lingxi 需要本地 shim 做协议转换；豆包需要本地 shim 做 SSE 翻译。
@@ -289,12 +308,6 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
         })
       } catch (error) {
         warn('WPS 灵犀 shim 启动失败：' + errText(error))
-      }
-      try {
-        doubaoShim = createDoubaoShim({ warn })
-        doubaoBase = await doubaoShim.baseUrl()
-      } catch (error) {
-        warn('豆包 shim 启动失败：' + errText(error))
       }
     })()
     return shimsPromise

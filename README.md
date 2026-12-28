@@ -2,12 +2,12 @@
 
 本地 AI 模型聚合网关 —— DeepSeek Harness（DSH）插件：**装一个插件，打开就能用**。内置 **OpenCode 免费 / Kilo / Free.ai / Pollinations 四条免密免费线路**、**10 个平台账号渠道**（登录即用，无需额外组件）、**7 个每日签到 / 免费额度扩展渠道**、模型倍率与一键签到、省 Token 压缩与本地 OpenAI 兼容网关，自带中文管理控制台与用量统计。
 
-- 当前版本：**0.6.1**（重做免费线路：移除匿名请求上限仅 1000 字符、真实 DSH 对话必报 400 的 OVHcloud 线；新增内置的 **OpenCode 免费**车道，带完整客户端指纹塑形、官方系统提示词与工具集、工具名还原，直接提供 `deepseek-v4.1-flash-free` / `glm-5.3-flash-free` 等 10 个免费模型；`auto` 降级顺序改为 **Kilo → OpenCode → Free.ai → Pollinations**；Free.ai 日额度耗尽冷却 30 分钟；设置迁移到 `lanesRev: 3`。0.5.1 修复网关/BYOK 丢弃 OpenAI `tools`、空响应明确报错、JSON null 400、跨天统计等；更早版本见 [CHANGELOG.md](CHANGELOG.md)）
+- 当前版本：**0.6.3**（魔搭 ModelScope 余额 + 直接签到：接入魔粒余额接口 `/openapi/v1/magicubes/balance`，账号卡片实时显示可用/总魔粒（当前真实账号 300 魔粒）；新增「一键签到」直接触发每日登录发放并刷新余额，已签时返回今日已领数量；移除无法稳定登录/登录后不可用的**豆包**与**商汤小浣熊**扩展渠道，扩展渠道精简为 5 个：魔搭 ModelScope、Cloudflare Workers AI、秒悟 Meoo、WorkBuddy、WPS 灵犀，状态迁移到 `v4` 自动清理旧渠道缓存；0.6.2 魔搭目录过滤 112→24 个模型、弹窗移到屏幕正中心；0.6.1 重做免费线路（OpenCode 免费 / Kilo / Free.ai / Pollinations，移除 OVHcloud）。更早版本见 [CHANGELOG.md](CHANGELOG.md)）
 - 适配：**DeepSeek Harness 0.3.0-rc.4**（`engines.dsh: ^0.3.0-rc.4`，仅在这个版本上实际安装验证过；其他版本需重新验收）
 - 技术形态：纯 ESM JavaScript，无 npm 运行时依赖，无构建步骤；`vendor/channel-pack/` 内置 channel-pack 运行时（第三方 MIT 组件；为通过 GitHub 密钥扫描，对 `pack.js` 中 3 处公开客户端常量做了运行时等价编码，其余字节一致，见 `vendor/channel-pack/NOTICE.md`）；`vendor/model-gateway/` 内置 7 个扩展渠道所需适配器与本地转发 shim（复制并适配自 `dsh-connect-model-gateway` 0.16.1，MIT，见 `vendor/model-gateway/NOTICE.md`）；`src/token-saver.js` 与 `src/local-optimize.js` 基于第三方 MIT 组件（MIT；RTK 部分 Apache-2.0，见 `vendor/opencode-client/NOTICE.md`）
 - 许可：MIT（见 [LICENSE](LICENSE)；内置的 `vendor/channel-pack/`、`vendor/model-gateway/` 与 `vendor/opencode-client/` 另有其 LICENSE 与 NOTICE）
 - 数据目录：`%USERPROFILE%\.dsh\free-model-hub\`（受 `DSH_HOME` 环境变量影响），其中 `extended-accounts.json` 保存扩展渠道账号/凭据/模型缓存；10 个共享账号渠道**共享** `%USERPROFILE%\.dsh\channel-pack\state.json` 与 DSH 凭据库
-- 验收状态：0.6.1 免费线路重做，隔离自测确定性 **134/134 通过**（新增 OpenCode 请求指纹 / 工具名还原 / 车道迁移断言），live 探针 **11/12 有输出**（OpenCode 当前出口 IP 免费额度 429，与上游免费额度同源；`auto` 自动降级到 Kilo 成功）；UI fake-React 冒烟 **251/251 全部通过**（版本号断言 `v0.6.1`）。0.5.1 及更早验收记录见 [CHANGELOG.md](CHANGELOG.md) 与交接文档。
+- 验收状态：0.6.3 隔离自测确定性 **136/136 通过**（新增魔搭真实余额读取、直接签到 200 魔粒、重复签到幂等断言；渠道列表断言 5 个扩展渠道且已移除豆包/商汤小浣熊），live 探针 **10/12 有输出**（Kilo/OpenCode 上游波动，auto 降级成功）；UI fake-React 冒烟 **250/250 全部通过**（版本断言 `v0.6.3`）；本机真实 ModelScope 账号余额 300 魔粒、签到接口返回今日已签到（已领 250 魔粒）。0.6.2 及更早验收记录见 [CHANGELOG.md](CHANGELOG.md) 与交接文档。
 - **上架 / 发布给别人用**：请看 [RELEASING.md](RELEASING.md)（GitHub、GitHub Release、dsh-market、DSH 官方发现页索引源的完整步骤）。**接手开发 / 换电脑继续做，请先读 [交接文档 docs/HANDOFF.md](docs/HANDOFF.md)**。
 
 ## 目录结构
@@ -15,7 +15,7 @@
 | 路径 | 说明 |
 | --- | --- |
 | `index.js` | Host 入口：注册 LLM provider、账号渠道 bootstrap（shared/embedded）、启动扩展渠道运行时与本地 shim、启动本地网关、挂载管理 API |
-| `src/` | 核心模块：网关、免费线路、账号渠道、扩展渠道、BYOK、统计、存储等；账号渠道相关为 `account-providers.js`（10 共享 + 7 扩展渠道元数据与模型 ID 规则）、`accounts.js`（shared/embedded 运行时与目录刷新）、`account-chat.js`（转发到宿主 `llm.stream` 或扩展运行时）；扩展渠道相关为 `extended-providers.js`（7 渠道元数据与独立 provider 展示名）、`extended-adapter.js`（7 个扩展渠道各自独立的 DSH LlmAdapter）、`extended-adapters.js`（ModelScope / Cloudflare 原生适配器）、`extended-accounts.js`（账号/凭据/余额/登录/签到/模型路由/本地 shim）；**省 Token 相关（0.5.0）为 `token-saver.js`（RTK 压缩 + 提示词档位，基于第三方 MIT 组件）、`local-optimize.js`（五类本地应答，基于第三方 MIT 组件）、`token-saver-runtime.js`（OpenAI payload / DSH 账号消息适配与公开设置视图）** |
+| `src/` | 核心模块：网关、免费线路、账号渠道、扩展渠道、BYOK、统计、存储等；账号渠道相关为 `account-providers.js`（10 共享 + 5 扩展渠道元数据与模型 ID 规则）、`accounts.js`（shared/embedded 运行时与目录刷新）、`account-chat.js`（转发到宿主 `llm.stream` 或扩展运行时）；扩展渠道相关为 `extended-providers.js`（7 渠道元数据与独立 provider 展示名）、`extended-adapter.js`（7 个扩展渠道各自独立的 DSH LlmAdapter）、`extended-adapters.js`（ModelScope / Cloudflare 原生适配器）、`extended-accounts.js`（账号/凭据/余额/登录/签到/模型路由/本地 shim）；**省 Token 相关（0.5.0）为 `token-saver.js`（RTK 压缩 + 提示词档位，基于第三方 MIT 组件）、`local-optimize.js`（五类本地应答，基于第三方 MIT 组件）、`token-saver-runtime.js`（OpenAI payload / DSH 账号消息适配与公开设置视图）** |
 | `vendor/channel-pack/` | 内置 channel-pack 运行时（`pack.js`、`qoder-auth-wasm.wasm`、`LICENSE`、`NOTICE.md`、`README.md`）；仅 `embedded` 模式动态加载 |
 | `vendor/model-gateway/` | 扩展渠道适配器与登录/本地转发 shim（`adapters/`、`core/`，来自 `dsh-connect-model-gateway` 0.16.1，MIT，见 `NOTICE.md` 与 `LICENSE`） |
 | `vendor/opencode-client/` | **0.6.1 新增 `client-core.js`**：OpenCode 免费车道请求指纹模块（基于第三方 MIT 组件）；`NOTICE.md`、`LICENSE` 与 RTK Apache-2.0 说明 |
@@ -24,14 +24,14 @@
 | `docs/` | `DETAIL.md` 详情文档、`HANDOFF.md` 交接文档、`preview.svg` 预览图 |
 | `locale/` | 界面文案 |
 | `cordis.patch.yml` | DSH 插件声明 |
-| `dist/dsh-free-model-hub-0.6.1.tgz` | **最终安装包（Release 附件 / 手动安装用）** |
+| `dist/dsh-free-model-hub-0.6.3.tgz` | **最终安装包（Release 附件 / 手动安装用）** |
 | `LICENSE` / `CHANGELOG.md` / `RELEASING.md` | MIT 许可、更新日志、上架发布指南（GitHub / dsh-market / DSH 发现索引） |
 | `scripts/build.ps1` | 重新打包脚本（Windows，使用系统 `tar.exe`） |
 | `scripts/selftest.mjs` | 自测脚本（不进安装包） |
 | `scripts/market-index.mjs` | 生成并校验 `market/index.json`（DSH 发现索引）与 `market/awesome-dsh-plugin.yml`（dsh-market 收录条目），发布时运行 |
 | `.github/workflows/release.yml` | 推送 `v*` 标签时自动打包并在 GitHub Release 上传 tgz 附件 |
 
-## 免费线路（0.6.1 实测可用版）
+## 免费线路（0.6.1 实测版，0.6.2/0.6.3 沿用）
 
 全部免密、无需 API Key，可在设置页「免费线路」单独开关或修改 Base URL：
 
@@ -69,23 +69,23 @@
 
 ## 扩展渠道 — 每日签到 / 免费 API（0.4.0 新增）
 
-来源：按 `https://aishenqi.net/free-tokens/#daily` 的每日签到 / 免费额度清单逐条核实（活动是否仍有效、能否接入 DSH），只加入**能接入且活动仍在**的 7 个渠道。它们由 FreeModel Hub 自有 `src/extended-accounts.js` 运行时接管，**不依赖宿主 `connection` 服务或 channel-pack**，所以即使 DSH 没装其他账号渠道插件、或共享账号渠道不可用，扩展渠道也能正常登录 / 配置 / 签到 / 调用。数据保存在 `%USERPROFILE%\.dsh\free-model-hub\extended-accounts.json`（含账号凭据，**切勿上传或外传**）。
+来源：按 `https://aishenqi.net/free-tokens/#daily` 的每日签到 / 免费额度清单逐条核实（活动是否仍有效、能否接入 DSH），只加入**能接入且活动仍在**的渠道；0.6.3 移除无法稳定登录 / 登录后不可用的豆包与商汤小浣熊后，当前保留 **5 个**扩展渠道。它们由 FreeModel Hub 自有 `src/extended-accounts.js` 运行时接管，**不依赖宿主 `connection` 服务或 channel-pack**，所以即使 DSH 没装其他账号渠道插件、或共享账号渠道不可用，扩展渠道也能正常登录 / 配置 / 签到 / 调用。数据保存在 `%USERPROFILE%\.dsh\free-model-hub\extended-accounts.json`（含账号凭据，**切勿上传或外传**）。
 
 | 渠道 | 渠道 ID / 本地网关兼容模型 ID 示例 | 接入方式 | 每日免费额度 / 签到 | 一键签到 |
 | --- | --- | --- | --- | --- |
-| 魔搭 ModelScope | `modelscope` / `account/modelscope/Qwen/Qwen3-...` | 访问令牌（API Key） | 每日登录自动发 200 魔粒（绑阿里云 +50），24 小时短效；需邮箱验证 + 实名阿里云绑定；官网魔粒页查看流水 | 否（手动去魔粒页登录领取，卡片保留入口） |
+| 魔搭 ModelScope | `modelscope` / `account/modelscope/Qwen/Qwen3-...` | 访问令牌（API Key） | 每日登录自动发 200 魔粒（绑阿里云 +50），24 小时短效；需邮箱验证 + 实名阿里云绑定；实时读取 `/openapi/v1/magicubes/balance` 显示魔粒余额 | 是「一键签到」（调用登录接口触发当日发放并刷新余额；已签时显示今日已领） |
 | Cloudflare Workers AI | `cloudflare` / `account/cloudflare/@cf/meta/llama-3.1-8b-instruct` | Account ID + API Token | 免费计划每天 10,000 Neurons，UTC 00:00（北京 08:00）自动重置；自动过滤付费前沿模型（kimi-k2.6 / glm-5.2 / glm-5.3 / deepseek-v4）与非对话模型 | 否（自动重置，无需签到） |
 | 秒悟 Meoo | `meoo` / `account/meoo/<model>` | 浏览器 OAuth 登录 或 `meoo_ak_...` API Key | Free 每日首次登录赠送 500 积分（Lite 1000 / Pro 1500 / Max 2000）；API Key / 登录态可读积分 | 是「检查到账」（只查询今日登录赠送是否到账，不代登录） |
 | WorkBuddy | `workbuddy` / `account/workbuddy/<model>` | 浏览器登录；或自动读取本机 WorkBuddy 桌面客户端登录态 | 每日签到领积分（以账号实际活动为准）；可通过本地 shim 调用模型 | 是「一键签到」 |
 | WPS 灵犀 | `lingxi` / `account/lingxi/<model>` | 浏览器登录（微信 / 手机号） | 每日签到 100 智点，连续签到加码；可领每日奖励与一次性任务 | 是「一键签到」 |
-| 商汤小浣熊 | `xiaohuanxiong` / `account/xiaohuanxiong/<model>` | 浏览器登录（扫码 / 手机号） | 每日 300 积分（会员 500），需在官网/客户端弹窗手动领取并完成验证；插件可查余额与调用模型 | 否（按钮打开官方入口手动领取） |
-| 豆包 | `doubao` / `account/doubao/<model>` | 浏览器扫码登录（豆包 App） | 豆包电脑版每日签到 200 额度（产品内使用，需去电脑版签到）；本插件用网页登录态接入 DSH | 否（按钮打开豆包电脑版下载/签到入口） |
 
 - **面板操作**：账号渠道页下方独立区块「每日签到 / 免费 API 渠道」；每张卡片显示平台图标、连接状态、账号启用数 / 模型数 / 余额、账号登录或 API Key 配置、检查到账 / 一键签到、刷新、账号与模型详情（模型支持倍率/上下文/计费方式徽标、设为当前账号、移除账号、渠道开关）。页头「一键签到」会同时对 10 个共享渠道和已连接的扩展渠道执行签到/检查。
-- **模型展示与路由（0.4.4）**：7 个扩展渠道与 TRAE (字节) 一样**各自作为独立 DSH provider 展示**（provider 展示名带厂商，如 `魔搭 ModelScope (阿里)`、`秒悟 Meoo (阿里)`、`豆包 (字节)`），每个渠道下只列自己的模型（模型 ID 为渠道原始 ID，如 `DeepSeek-V4.1-Flash-1214` / `qwen3.8-flash`，不再加 `平台名 · ` 前缀，也不塞进 `FreeModel Hub`）；`FreeModel Hub` provider 只保留免费线路 / `auto` / BYOK。本地 OpenAI 网关 `/v1/models`、`/status` 与旧会话仍保留 `account/<provider>/<model>` 兼容别名（其中上游模型名可含 `/`，如 `account/modelscope/Qwen/Qwen3-...`、`account/cloudflare/@cf/meta/...`）。模型上下文窗口最小按 131072 暴露，避免 DSH `compaction-basic` 因窗口过小报错（不是真实容量探测）。
-- **登录 / 凭据**：浏览器登录渠道由插件打开本机 Chrome / Edge（`resolveBrowser()` 支持 Windows / macOS），登录完成自动写入账号；豆包 cookie 由 `vendor/model-gateway/core/doubao-auth.js` 管理，不写进 `extended-accounts.json`。登录 / 签到 / 对话均以各平台实际规则为准。
+- **模型展示与路由（0.4.4）**：5 个扩展渠道与 TRAE (字节) 一样**各自作为独立 DSH provider 展示**（provider 展示名带厂商，如 `魔搭 ModelScope (阿里)`、`秒悟 Meoo (阿里)`、`Cloudflare Workers AI (Cloudflare)`），每个渠道下只列自己的模型（模型 ID 为渠道原始 ID，如 `DeepSeek-V4.1-Flash-1214` / `qwen3.8-flash`，不再加 `平台名 · ` 前缀，也不塞进 `FreeModel Hub`）；`FreeModel Hub` provider 只保留免费线路 / `auto` / BYOK。本地 OpenAI 网关 `/v1/models`、`/status` 与旧会话仍保留 `account/<provider>/<model>` 兼容别名（其中上游模型名可含 `/`，如 `account/modelscope/Qwen/Qwen3-...`、`account/cloudflare/@cf/meta/...`）。模型上下文窗口最小按 131072 暴露，避免 DSH `compaction-basic` 因窗口过小报错（不是真实容量探测）。
+- **魔搭 ModelScope 模型过滤（0.6.2）**：ModelScope 官方 `/v1/models` 会同时返回基础模型和 `:auto` 路由别名（同一模型重复出现），且目录含大量 7B–122B 小模型。0.6.2 在适配器 `listModels()` 中统一过滤：删除所有 `:auto` 结尾条目、删除名称带 `mini` / `lite` / `tiny` / `small` 的小模型、删除名称显式标注参数规模 ≤200B 的模型（如 27B、35B-A3B、122B、29B、32B、21B、0.3B），保留未标注参数量的前沿模型（DeepSeek-V4 系列、Kimi-K3.1-Pro、GLM-5.2 等）与 >200B 模型（如 Qwen3.5-397B-A17B、InternVL3_5-241B-A28B、ERNIE-4.5-300B-A47B-PT）。真实账号目录 112 条 → **24 条**；扩展状态版本 `v4`，升级后刷新魔搭余额/签到信息并清理已下线渠道缓存。
+- **魔搭 ModelScope 余额与签到（0.6.3）**：`src/extended-adapters.js` 增加 `quota()` 读取 `https://www.modelscope.cn/openapi/v1/magicubes/balance`（Cookie `m_session_id=<访问令牌>`），返回可用魔粒 / 总魔粒（当前真实账号 300）；`checkIn()` 先查 `/openapi/v1/magicubes/transactions` 今日是否已有 `daily_active` / `aliyun_bindlogin` 魔粒流水，已签则直接返回今日已领；未签则请求 `/api/v1/users/login/info` 触发每日登录发放，再读流水计算到账魔粒并刷新余额。
+- **登录 / 凭据**：浏览器登录渠道由插件打开本机 Chrome / Edge（`resolveBrowser()` 支持 Windows / macOS），登录完成自动写入账号。0.6.3 已移除无法稳定登录 / 登录后不可用的豆包与商汤小浣熊扩展渠道；登录 / 签到 / 对话均以各平台实际规则为准。
 - **未加入清单**：腾讯 ima（仅客户端算力，无 DSH 接入方式）、fal FLUX 3 Max（仅视频生成，不适用纯文本聊天插件）、Qoder 国际版 Qoduck（官方活动已结束）、Qoder CN（2026-11-19 起免费体验用户不可领 100 Credits），以及已有渠道（MiniMax Code、TRAE）无需重复添加。
-- **第三方归属**：WorkBuddy / 灵犀 / 小浣熊 / 豆包 / 秒悟的适配器与本地 shim 复制并适配自 MIT 许可的 `dsh-connect-model-gateway` 0.16.1（作者 JackLeo，仓库 `wulei0524/dsh-connect-model-gateway`），详见 `vendor/model-gateway/NOTICE.md` 与 `LICENSE`。
+- **第三方归属**：WorkBuddy / 灵犀 / 秒悟（以及已下线渠道保留在 vendor 内的适配器）适配自 MIT 许可的 `dsh-connect-model-gateway` 0.16.1（作者 JackLeo，仓库 `wulei0524/dsh-connect-model-gateway`），详见 `vendor/model-gateway/NOTICE.md` 与 `LICENSE`。
 
 ## 省 Token（0.5.0 新增）
 
@@ -96,7 +96,7 @@
 - **提示词压缩**：Caveman（关闭 / 轻 / 全 / 极 / 文言·轻 / 文言 / 文言·极）与 Ponytail（关闭 / 轻 / 全 / 极）两族分段档位选择器，默认关闭；通过在系统提示中注入带 `<!-- fmh-token-saver -->` 标记的写作指令生效，重复应用不会重复注入；注意它会改变助手的说话方式并留在对话记录里。
 - **RTK 工具输出压缩**：压缩工具结果里的 git diff / status / log、grep、find、ls / tree、构建日志、带行号的文件转储以及重复日志行；安全边界与上游一致——报错的工具结果原样保留、小体积内容不碰、只在新文本更小且非空时替换（压缩结果永远不会比原文更大）。
 - **本地应答**：总额度探测、命令前缀、会话标题、建议模式、文件路径提取五类请求直接在本机应答（不占用上游请求、不消耗上游额度）；总开关与 5 个子开关可单独启停。
-- **覆盖范围**：免费线路 / `auto` / 自定义 BYOK（进程内 adapter 与本地 18999 网关）、7 个扩展账号渠道、DSH 共享账号渠道（克隆消息后处理，不改调用方原始请求）全部生效。新增管理 API `GET/POST /api/free-model-hub/token-saver` 与 `GET/POST /api/free-model-hub/local-optimize`。
+- **覆盖范围**：免费线路 / `auto` / 自定义 BYOK（进程内 adapter 与本地 18999 网关）、5 个扩展账号渠道、DSH 共享账号渠道（克隆消息后处理，不改调用方原始请求）全部生效。新增管理 API `GET/POST /api/free-model-hub/token-saver` 与 `GET/POST /api/free-model-hub/local-optimize`。
 - **归属**：`src/token-saver.js`、`src/local-optimize.js` 基于 MIT 许可的第三方组件，RTK 部分来自 `rtk-ai/rtk`（Apache-2.0），许可证与修改声明见 `vendor/opencode-client/LICENSE` 与 `NOTICE.md`。
 
 ## 安装（给别人用）
@@ -105,10 +105,10 @@
 
 **方式 1：dsh-market 插件市场一键装**（收录后）——在 dsh-market 里搜 `FreeModel Hub` → 安装（市场会优先用 GitHub Release 的预构建 tgz，或直接装仓库源码）。
 
-**方式 2：手动安装 tgz**——到 GitHub Releases 下载 `dsh-free-model-hub-0.6.1.tgz` → 打开 DSH → 插件管理 → 安装本地包（或把包路径交给插件管理工具）。有 `dsh` CLI 时可执行：
+**方式 2：手动安装 tgz**——到 GitHub Releases 下载 `dsh-free-model-hub-0.6.3.tgz` → 打开 DSH → 插件管理 → 安装本地包（或把包路径交给插件管理工具）。有 `dsh` CLI 时可执行：
 
 ```
-dsh plugin --profile <profile> add https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.6.1/dsh-free-model-hub-0.6.1.tgz
+dsh plugin --profile <profile> add https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.6.3/dsh-free-model-hub-0.6.3.tgz
 ```
 
 **方式 3：DSH 官方「发现」页索引源**——插件 → 打开「自定义插件索引」实验开关 → 发现 → 添加索引源 → 填：
@@ -125,7 +125,7 @@ dsh plugin --profile <profile> add github:Allusiro/dsh-free-model-hub
 
 也可以直接把 `https://github.com/Allusiro/dsh-free-model-hub` 发给 DSH 让它安装（纯 JS，无构建步骤、无 npm 运行时依赖）。如果某个宿主把它当成完整 `https://` Git 地址去 `git clone`，那种情况下才需要本机有 Git；推荐用上面的 `github:` 写法或让 DSH 转换。
 
-**方式 5：U 盘 / 拷文件夹**——整个 `FreeModel Hub` 文件夹拷走，在目标电脑按方式 2 安装其中的 `dist\dsh-free-model-hub-0.6.1.tgz` 即可。**必须重新安装插件**：本机 profile 的依赖记录的是本机 `E:` 绝对路径，拷 profile 无效也不该拷。
+**方式 5：U 盘 / 拷文件夹**——整个 `FreeModel Hub` 文件夹拷走，在目标电脑按方式 2 安装其中的 `dist\dsh-free-model-hub-0.6.3.tgz` 即可。**必须重新安装插件**：本机 profile 的依赖记录的是本机 `E:` 绝对路径，拷 profile 无效也不该拷。
 
 安装后：
 
@@ -154,7 +154,7 @@ FreeModel Hub 自己的数据**不在**项目文件夹里，而在 `%USERPROFILE
 - `settings.json`（设置、网关密钥与 BYOK 密钥；0.2.0 起含 `accounts.enabled` 总开关；0.6.1 起含 `opencode/kilo/freeai/pollinations` 四条免费线路与 `lanesRev: 3` 迁移修订号；0.5.0 起含 `tokenSaver` 与 `localOptimize` 配置）
 - `stats.json`（用量统计，运行成功/失败后会写入；账号渠道请求的线路名为 `account:<渠道>`；0.5.0 起含 `savings` 省 Token 统计）
 - `catalog.json`（免费线路目录缓存）
-- `extended-accounts.json`（0.4.0 新增：7 个扩展渠道的账号、凭据、模型目录缓存与最近签到结果；**含明文凭据，切勿上传或外传**）
+- `extended-accounts.json`（5 个扩展渠道的账号、凭据、模型目录缓存与最近签到结果；**含明文凭据，切勿上传或外传**）
 
 账号渠道的共享数据在 `%USERPROFILE%\.dsh\channel-pack\state.json`（与上游的共用）以及 DSH 自己的凭据库（`credentials` 服务）；**不要**手工编辑或外传这两个位置。
 
@@ -179,7 +179,7 @@ FreeModel Hub 自己的数据**不在**项目文件夹里，而在 `%USERPROFILE
 
 - 免费线路：全部免密但仍是外部免费服务，不承诺永久稳定——Kilo 约 100 次/小时/IP，`kilo-auto/free` 会自动路由到当前可用免费模型，作为 `auto` 首选；OpenCode 免费实现 直连车道，按出口 IP 计算免费额度，额度用尽上游返回 `429 FreeUsageLimitError` 并冷却该线路，`auto` 会自动继续降级；Free.ai 响应快、支持流式与工具调用，每日额度用尽返回 `Daily limit reached` 并冷却 30 分钟；Pollinations 匿名约每 45 秒 1 次回复，超限返回 402 并冷却整条线路。`auto` 在四条线都不可用时会如实汇总报错；OVHcloud 因匿名提示词上限 1000 字符已移除。**模型元数据**：免费线路/`auto`/BYOK 暴露 `contextWindow=131072`（给 DSH 的 4096 maxTokens + 65536 headroom 留出约 61k 压力预算，避免切换模型时报 compaction 失败），不是上游真实容量探测；若对话接近该值会触发 DSH 压缩。
 - 账号渠道：功能依赖宿主（`shared` 模式需要宿主已装其他带 channel-pack 的插件；`embedded` 模式由内置 channel-pack 提供，不依赖其他插件；面板的管理操作需要宿主 `connection` 服务——0.3.1 起从插件上下文读取并轮询等待，服务确实不可用时仅提示，不影响模型调用）；账号渠道模型继承了各平台自身限制（例如本机实测 `account/raccoon/...` 返回 403「当前请求无权访问模型服务」，是上游账号权限而非插件故障）；账号渠道内不支持 `tool_choice` 的 required/named；无上游的的干净 DSH 里 `embedded` 模式尚未实机验收（已做模块加载级验证）。
-- 扩展渠道（0.4.0）：不依赖宿主 `connection` 服务，但各平台规则可能调整——每日签到 / 登录赠送金额与资格以官方为准（例如秒悟公告的 2000 积分为 Max 档，Free 每日登录为 500；魔搭需实名阿里云绑定且魔粒仅 24 小时有效；小浣熊与豆包每日领取需到官方产品内手动完成并验证，插件只提供入口与状态查询；Cloudflare 部分前沿模型为付费计划专享，插件已从免费目录中过滤）；扩展模型上下文窗口统一按至少 131072 暴露（避免 DSH compaction 报错），不代表上游真实容量；ModelScope 上游目录列出 100 多个模型，但部分模型在无 provider 或魔粒耗尽/限流时会返回 400/409/429，具体可用性以官方实时状态为准；一键签到只覆盖支持自动调用官方接口的扩展渠道（Meoo 仅检查到账，WorkBuddy、灵犀可自动领，ModelScope / Cloudflare / 小浣熊 / 豆包需手动去官网或自动重置），扩展渠道尚未纳入 legacy「每日自动签到」定时器；**新渠道真实账号的登录、余额、签到与模型调用尚未用真实凭据做 live 验证**（需用户提供 ModelScope Token / Cloudflare Account ID + Token，或在设置页点击登录由用户完成扫码/授权后验证）；ModelScope / Cloudflare 不提供公开的积分余额查询接口，卡片显示额度说明而非具体剩余数值。
+- 扩展渠道（0.4.0 / 0.6.3）：不依赖宿主 `connection` 服务，但各平台规则可能调整——每日签到 / 登录赠送金额与资格以官方为准（例如秒悟公告的 2000 积分为 Max 档，Free 每日登录为 500；魔搭需实名阿里云绑定且魔粒仅 24 小时有效；豆包与商汤小浣熊扩展渠道因登录不稳定已在 0.6.3 移除；Cloudflare 部分前沿模型为付费计划专享，插件已从免费目录中过滤）；扩展模型上下文窗口统一按至少 131072 暴露（避免 DSH compaction 报错），不代表上游真实容量；ModelScope 上游目录列出 100 多个模型，但部分模型在无 provider 或魔粒耗尽/限流时会返回 400/409/429，具体可用性以官方实时状态为准；一键签到只覆盖支持自动调用官方接口的扩展渠道（Meoo 仅检查到账，WorkBuddy、灵犀可自动领，ModelScope / Cloudflare / 小浣熊 / 豆包需手动去官网或自动重置），扩展渠道尚未纳入 legacy「每日自动签到」定时器；**新渠道真实账号的登录、余额、签到与模型调用尚未用真实凭据做 live 验证**（需用户提供 ModelScope Token / Cloudflare Account ID + Token，或在设置页点击登录由用户完成扫码/授权后验证）；ModelScope / Cloudflare 不提供公开的积分余额查询接口，卡片显示额度说明而非具体剩余数值。
 - 省 Token（0.5.0）：压缩统计按本机实际发生的压缩字节计算，只写本地 `stats.json`；设置页关闭总开关或子开关后立即生效（后续请求不再压缩/注入/本地应答）；提示词压缩（Caveman / Ponytail）默认关闭，开启后会改变助手说话方式并留在对话记录中；本地应答只匹配上游的同款五类固定形态的探测/管家请求（额度探测、命令前缀、会话标题、建议模式、文件路径提取），不会吞掉正常对话；RTK 只压缩可识别的工具输出，报错结果与小体积内容原样保留。
 - 真实第三方 BYOK 服务尚未实测（仅 mock 验证）；DSH 原生聊天界面与模型选择器尚未人工验收（真实网关 HTTP 路径已端到端通过，账号渠道与免费线路均包含）。
 - 其他差距见 [交接文档](docs/HANDOFF.md)。

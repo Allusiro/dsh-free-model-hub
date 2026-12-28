@@ -3,6 +3,9 @@
 // Workers AI.  Both are plain API-key providers.
 
 const MODELSCOPE_BASE = 'https://api-inference.modelscope.cn/v1'
+const MODELSCOPE_WEB = 'https://www.modelscope.cn'
+const MODELSCOPE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36'
+const MODELSCOPE_DAILY_RULES = new Set(['daily_active', 'aliyun_bindlogin'])
 const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4'
 
 function timeoutSignal(ms = 25000) {
@@ -49,6 +52,73 @@ function normalizeContext(value) {
   return Number.isFinite(n) && n >= 8192 ? Math.floor(n) : 131072
 }
 
+// ModelScope 目录同时返回基础模型和冗余的 `:auto` 路由别名（同一模型的重复项）。
+// 这里按用户要求只保留正文对话模型：去掉 `:auto` 重复项、mini/lite 小模型，以及名称里
+// 显式标注参数规模 ≤ 200B 的模型（例如 27B / 35B-A3B / 122B）。未标注参数量的前沿模型保留，
+// 避免误删 DeepSeek-V4 / Kimi-K3 / GLM-5 这类没有显式参数标签的大模型。
+const MODELSCOPE_AUTO_RE = /:auto$/i
+const MODELSCOPE_SMALL_NAME_RE = /(?:^|[-_\s])(?:mini|lite|tiny|small)(?:$|[-_\s])/i
+const MODELSCOPE_PARAM_RE = /(\d+(?:\.\d+)?)\s*([BT])/gi
+const MODELSCOPE_MIN_PARAMS_B = 200
+
+function modelScopeParamB(id) {
+  const name = String(id || '').split('/').pop() || String(id || '')
+  let max = 0
+  for (const match of name.matchAll(MODELSCOPE_PARAM_RE)) {
+    let n = Number(match[1])
+    if (!Number.isFinite(n)) continue
+    if (/^t$/i.test(match[2])) n *= 1000
+    if (n > max) max = n
+  }
+  return max
+}
+
+export function isVisibleModelScopeModel(id) {
+  const value = String(id || '').trim()
+  if (!looksLikeChatModel(value)) return false
+  if (MODELSCOPE_AUTO_RE.test(value)) return false
+  const base = value.split('/').pop() || value
+  if (MODELSCOPE_SMALL_NAME_RE.test(base)) return false
+  const params = modelScopeParamB(base)
+  if (params > 0 && params <= MODELSCOPE_MIN_PARAMS_B) return false
+  return true
+}
+
+function modelScopeWebHeaders(apiKey, extra = {}) {
+  return {
+    Cookie: `m_session_id=${apiKey}`,
+    'User-Agent': MODELSCOPE_UA,
+    Referer: `${MODELSCOPE_WEB}/magicube/usage`,
+    Accept: 'application/json, text/plain, */*',
+    ...extra,
+  }
+}
+
+function beijingDateString(ms = Date.now()) {
+  return new Date(ms + 8 * 3600 * 1000).toISOString().slice(0, 10)
+}
+
+function magicubeRowDate(row) {
+  return String(row && (row.gmt_created || row.created_at) || '').trim().slice(0, 10).replace(/\//g, '-')
+}
+
+function isDailyEarnRow(row, today) {
+  const type = String(row && (row.type || row.direction) || '').toUpperCase()
+  const rule = String(row && row.rule_key || '').toLowerCase()
+  return type === 'EARN' && MODELSCOPE_DAILY_RULES.has(rule) && magicubeRowDate(row) === today
+}
+
+function magicubeRowKey(row) {
+  return [magicubeRowDate(row), row.type || row.direction || '', row.rule_key || '', row.total_amount ?? ''].join('|')
+}
+
+function sumMagicubeRows(rows) {
+  return (Array.isArray(rows) ? rows : []).reduce((sum, row) => {
+    const n = Number(row && row.total_amount)
+    return sum + (Number.isFinite(n) ? n : 0)
+  }, 0)
+}
+
 // ── ModelScope（魔搭）────────────────────────────────────────────────────────
 
 export function createModelScopeAdapter() {
@@ -72,25 +142,95 @@ export function createModelScopeAdapter() {
     return data
   }
 
+  async function requestBalance(apiKey) {
+    const response = await fetch(`${MODELSCOPE_WEB}/openapi/v1/magicubes/balance`, {
+      method: 'GET',
+      headers: modelScopeWebHeaders(apiKey),
+      signal: timeoutSignal(20000),
+    })
+    const json = await readJson(response)
+    if (response.status === 401 || response.status === 403) {
+      throw authError('ModelScope 访问令牌无效或已过期，请重新生成')
+    }
+    if (!response.ok || (json && json.success === false)) {
+      throw new Error(errorText(json, `ModelScope 余额读取失败（HTTP ${response.status}）`))
+    }
+    const data = (json && json.data) || {}
+    const available = Number(data.available_balance)
+    const total = Number(data.total_balance)
+    const frozen = Number(data.frozen_amount)
+    return {
+      available: Number.isFinite(available) ? available : null,
+      total: Number.isFinite(total) ? total : null,
+      frozen: Number.isFinite(frozen) ? frozen : 0,
+      disabled: data.is_disabled === true,
+    }
+  }
+
+  async function requestTransactions(apiKey) {
+    const response = await fetch(`${MODELSCOPE_WEB}/openapi/v1/magicubes/transactions?page=1&page_size=50`, {
+      method: 'GET',
+      headers: modelScopeWebHeaders(apiKey),
+      signal: timeoutSignal(20000),
+    })
+    const json = await readJson(response)
+    if (response.status === 401 || response.status === 403) {
+      throw authError('ModelScope 访问令牌无效或已过期，请重新生成')
+    }
+    if (!response.ok || (json && json.success === false)) {
+      throw new Error(errorText(json, `ModelScope 魔粒流水读取失败（HTTP ${response.status}）`))
+    }
+    const data = (json && json.data) || {}
+    return Array.isArray(data.records) ? data.records
+      : Array.isArray(data.list) ? data.list
+        : Array.isArray(data.items) ? data.items : []
+  }
+
+  async function triggerLoginGrant(apiKey) {
+    const response = await fetch(`${MODELSCOPE_WEB}/api/v1/users/login/info`, {
+      method: 'GET',
+      headers: modelScopeWebHeaders(apiKey),
+      signal: timeoutSignal(20000),
+    })
+    const json = await readJson(response)
+    if (response.status === 401 || response.status === 403) {
+      throw authError('ModelScope 访问令牌无效或已过期，请重新生成')
+    }
+    const code = Number(json && (json.Code ?? json.code))
+    if (!response.ok || (Number.isFinite(code) && code !== 0 && code !== 200)) {
+      if (Number.isFinite(code) && (code === 401 || code === 403)) {
+        throw authError('ModelScope 登录态已失效，请重新生成访问令牌')
+      }
+      throw new Error(errorText(json, `ModelScope 签到触发失败（HTTP ${response.status}）`))
+    }
+    return json
+  }
+
   return {
     ...meta,
     baseUrl: MODELSCOPE_BASE,
 
     async probe(credential) {
       const data = await requestModels(credential)
-      const usable = data.filter(item => looksLikeChatModel(item && item.id))
+      const usable = data.filter(item => item && isVisibleModelScopeModel(item.id))
       return {
         state: 'signed-in',
         accountName: 'ModelScope API',
-        detail: usable.length > 0 ? `已连接，目录 ${usable.length} 个可用模型` : '已连接（暂未发现对话模型）',
+        detail: usable.length > 0 ? `已连接，目录 ${usable.length} 个可用模型` : '已连接（暂未发现超过 200B 的对话模型）',
       }
     },
 
-    async quota() {
+    async quota(credential) {
+      const apiKey = String(credential && credential.apiKey || '').trim()
+      if (!apiKey) throw authError('缺少 ModelScope 访问令牌')
+      const bal = await requestBalance(apiKey)
+      const parts = []
+      if (bal.available !== null) parts.push(`可用 ${bal.available} 魔粒`)
+      if (bal.frozen > 0) parts.push(`冻结 ${bal.frozen} 魔粒`)
       return {
-        remaining: null,
-        total: null,
-        note: '每日登录赠送 200 魔粒（绑阿里云 +50），短效魔粒 24 小时有效；官网魔粒页可查看流水。',
+        remaining: bal.available,
+        total: bal.total,
+        note: `${parts.join('，') || '余额已读取'}；每日登录自动到账 200 魔粒（绑阿里云再 +50），短效魔粒 24 小时有效。`,
         fetchedAtMs: Date.now(),
       }
     },
@@ -100,7 +240,7 @@ export function createModelScopeAdapter() {
       const seen = new Set()
       const models = []
       const items = data
-        .filter(item => item && looksLikeChatModel(item.id))
+        .filter(item => item && isVisibleModelScopeModel(item.id))
         .sort((a, b) => {
           const rank = id => /^(Qwen|deepseek-ai|ZhipuAI|moonshotai|MiniMaxAI|meta-llama|mistralai|google)\//i.test(String(id)) ? 0 : 1
           const d = rank(a.id) - rank(b.id)
@@ -119,15 +259,53 @@ export function createModelScopeAdapter() {
         })
         if (models.length >= 120) break
       }
-      if (models.length === 0) throw new Error('ModelScope 没有返回可用的对话模型')
+      if (models.length === 0) throw new Error('ModelScope 没有返回超过 200B 的可用对话模型')
       return { models, credential }
     },
 
-    async checkIn() {
+    async checkIn(credential) {
+      const apiKey = String(credential && credential.apiKey || '').trim()
+      if (!apiKey) throw authError('缺少 ModelScope 访问令牌')
+      const today = beijingDateString()
+      let before = []
+      try {
+        before = await requestTransactions(apiKey)
+      } catch (err) {
+        if (err && err.code === 'AUTH') throw err
+      }
+      const alreadyRows = before.filter(row => isDailyEarnRow(row, today))
+      if (alreadyRows.length > 0) {
+        const gainedToday = sumMagicubeRows(alreadyRows)
+        return {
+          credit: 0,
+          alreadyCheckedIn: true,
+          detail: `今日已签到，今日已领 ${gainedToday} 魔粒，无需重复签到`,
+        }
+      }
+      await triggerLoginGrant(apiKey)
+      let after = []
+      try {
+        after = await requestTransactions(apiKey)
+      } catch (err) {
+        if (err && err.code === 'AUTH') throw err
+      }
+      const beforeKeys = new Set(before.map(magicubeRowKey))
+      const newRows = after.filter(row => isDailyEarnRow(row, today) && !beforeKeys.has(magicubeRowKey(row)))
+      const gained = sumMagicubeRows(newRows) || sumMagicubeRows(after.filter(row => isDailyEarnRow(row, today)))
+      if (gained > 0) {
+        return {
+          credit: gained,
+          alreadyCheckedIn: false,
+          detail: `签到成功，到账 ${gained} 魔粒`,
+        }
+      }
+      let bal = null
+      try { bal = await requestBalance(apiKey) } catch { /* ignore */ }
+      const extra = bal && bal.available !== null ? `，当前可用 ${bal.available} 魔粒` : ''
       return {
         credit: 0,
-        unavailable: true,
-        detail: '每日登录魔搭自动到账 200 魔粒（绑阿里云再 +50），无需手动点击签到；请打开魔粒页登录一次。',
+        alreadyCheckedIn: false,
+        detail: `已触发每日登录签到，魔粒流水暂未刷新${extra}；稍后点刷新查看`,
       }
     },
 
