@@ -866,6 +866,7 @@ async function main() {
     const extCalls = []
     let msChatAttempts = 0
     let msDailyClaimed = false
+    let meooPointsCalls = 0
     const msToday = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
     const CF_ACCOUNT = 'acc1234567890abcd'
     globalThis.fetch = async (url, init = {}) => {
@@ -885,6 +886,17 @@ async function main() {
       if (u === 'https://www.modelscope.cn/api/v1/users/login/info') {
         msDailyClaimed = true
         return new Response(JSON.stringify({ Code: 200, Data: { NickName: 'tester' } }), { status: 200, headers: { 'content-type': 'application/json' } })
+      }
+      if (u === 'https://meoo.com/open/v1/cli-compat/account/points') {
+        meooPointsCalls += 1
+        const granted = meooPointsCalls >= 2
+        return new Response(JSON.stringify({
+          account: { availableBalance: granted ? 5900 : 5400, totalConsumed: 0 },
+          activeGrants: granted ? [{
+            sourceType: 'DAILY_LOGIN', totalInitialAmount: 500,
+            grantDetails: [{ effectiveDate: msToday + 'T10:00:00.000', expiresDate: '2027-01-04T23:59:59', remainingAmount: 500 }],
+          }] : [],
+        }), { status: 200, headers: { 'content-type': 'application/json' } })
       }
       if (u.startsWith('https://api-inference.modelscope.cn/v1/models')) {
         return new Response(JSON.stringify({ object: 'list', data: [
@@ -1037,6 +1049,13 @@ async function main() {
         && !meooCatalogIds.some(id => /glm|kimi|minimax|moonshot/i.test(id))
         && meooFlash?.name === 'Qwen3.8-Flash' && meooFlash?.badge === '便宜' && meooFlash?.contextWindow === 240000,
         `ids=${meooCatalogIds.join(',')} flash=${JSON.stringify(meooFlash || null)}`)
+      process.env.FMH_DISABLE_BROWSER_OPEN = '1'
+      const meooCheck = await createMeooAdapter().checkIn({ kind: 'oauth', accessToken: 'meoo-oauth-test', refreshToken: 'meoo-refresh-test', expiresAtMs: Date.now() + 3600_000 })
+      delete process.env.FMH_DISABLE_BROWSER_OPEN
+      check('Meoo 一键签到 triggers daily grant (opens meoo.com + polls points, counts balance delta 500)',
+        meooPointsCalls === 2 && meooCheck?.credit === 500 && meooCheck?.alreadyCheckedIn === false
+        && /签到成功，到账 500 积分/.test(String(meooCheck?.detail || '')),
+        JSON.stringify({ calls: meooPointsCalls, meooCheck }))
 
       // 魔搭 429（Throttling.ServiceOverloaded）首次失败后应自动重试并成功
       const msRetry = await httpJson(GATEWAY_PORT, 'POST', '/v1/chat/completions', {

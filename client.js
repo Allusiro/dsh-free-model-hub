@@ -391,7 +391,7 @@ window.__ModuleLoader__.load({
           h('h2', null, 'FreeModel Hub'),
           h('p', { className: 'fmh_sub' }, '本地 AI 模型聚合网关 · 免费线路自动降级 · 账号渠道 · BYOK 自定义模型')),
         h('div', { className: 'fmh_heroright' },
-          h('span', { className: 'fmh_ver' }, 'v0.6.4'),
+          h('span', { className: 'fmh_ver' }, 'v0.6.5'),
           h('span', { className: 'fmh_statuspill ' + (enabled ? 'on' : 'off') },
             h('span', { className: 'dot' }),
             enabled ? '运行中' : '已停用'),
@@ -748,7 +748,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'fmh_card' },
           h('h3', null, '关于'),
           h('div', { className: 'fmh_about' },
-            h('div', null, 'FreeModel Hub v0.6.4'),
+            h('div', null, 'FreeModel Hub v0.6.5'),
             h('div', null, '适配 DeepSeek Harness 0.3.0-rc.4'),
             h('div', null, '本地 AI 模型聚合网关 · 免费线路自动降级 · 账号渠道 · BYOK 自定义模型'))))
     }
@@ -2663,9 +2663,9 @@ window.__ModuleLoader__.load({
             }, formOpen ? '收起 API Key' : (hasAccounts ? '修改 API Key' : '配置 API Key')) : null,
             p.claim ? h(Btn, {
               mini: true, ghost: true, disabled: !hasAccounts, busy: claimBusy,
-              title: p.claimMode === 'check' ? '检查今天的登录赠送是否到账（不会代替你登录）' : '调用官方每日签到 / 领取接口',
+              title: p.id === 'meoo' ? '一键签到：打开 meoo.com 触发每日登录赠送，并自动轮询到账（已到账时直接提示今日已签到）' : (p.claimMode === 'check' ? '检查今天的登录赠送是否到账（不会代替你登录）' : '调用官方每日签到 / 领取接口'),
               onClick: () => extClaim(p),
-            }, claimBusy ? '处理中…' : (p.id === 'meoo' ? '检查到账' : '一键签到')) : null,
+            }, claimBusy ? '处理中…' : '一键签到') : null,
             p.actionUrl ? h('a', {
               className: 'fmh_btn mini ghost',
               href: p.actionUrl, target: '_blank', rel: 'noreferrer noopener',
@@ -2876,7 +2876,7 @@ window.__ModuleLoader__.load({
                 onClick: oneClickCheckin,
               }, busyKey === 'claimall' ? '签到中…' : '一键签到'),
               h(Btn, { mini: true, ghost: true, onClick: refreshAll }, '刷新账号状态'))),
-          h('p', { className: 'fmh_note' }, '账号渠道（channel-pack）在宿主里只能运行一个实例：若 DSH 已安装 开源组件 等带账号渠道的插件，FreeModel Hub 会自动共享它的通道与登录凭据（~/.dsh/channel-pack），不会重复启动；否则由 FreeModel Hub 自带的 channel-pack 提供。下方另内置 5 个「每日签到 / 免费 API」扩展渠道（魔搭 ModelScope、Cloudflare Workers AI、秒悟 Meoo、WorkBuddy、WPS 灵犀、商汤小浣熊、豆包），由插件自有运行时直接接管，不依赖 channel-pack，也不需要宿主 connection 服务。模型在模型选择器中以 account/<渠道>/<模型> 出现，右侧开关可一键隐藏全部账号渠道模型。'),
+          h('p', { className: 'fmh_note' }, '账号渠道（channel-pack）在宿主里只能运行一个实例：若 DSH 已安装 开源组件 等带账号渠道的插件，FreeModel Hub 会自动共享它的通道与登录凭据（~/.dsh/channel-pack），不会重复启动；否则由 FreeModel Hub 自带的 channel-pack 提供。下方另有内置 5 个「每日签到 / 免费 API」扩展渠道（魔搭 ModelScope、Cloudflare Workers AI、秒悟 Meoo、WorkBuddy、WPS 灵犀），由插件自有运行时直接接管，不依赖 channel-pack，也不需要宿主 connection 服务。模型在模型选择器中以 account/<渠道>/<模型> 出现，右侧开关可一键隐藏全部账号渠道模型。'),
           info && info.error ? h('div', { className: 'fmh_callout err' }, String(info.error)) : null,
           !available ? h('div', { className: 'fmh_callout err' }, '共享账号渠道（channel-pack）暂不可用：未获取到宿主 connection 服务，上方共享渠道的登录/启停暂时不可用（模型调用不受影响）。下方「每日签到 / 免费 API 渠道」由插件自有运行时提供，不受影响，可正常登录和使用。面板每 0.5 秒会自动重试获取；若长时间如此，请确认 DSH 已正常登录，或重新打开本设置页。') : null,
           psError ? h('div', { className: 'fmh_note', style: { color: 'var(--fmh-error)' } }, 'provider.status 读取失败：' + psError) : null),

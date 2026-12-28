@@ -21,19 +21,19 @@
  * @module dsh-connect-model-gateway/adapters/meoo
  */
 
+import { spawn } from 'node:child_process'
 import { AdapterError } from '../core/adapter.js'
 
 export const KEY = 'meoo'
 export const DISPLAY_NAME = 'Meoo 秒悟'
 
 const API_BASE = 'https://meoo.com'
+const WEB_URL = 'https://meoo.com/'
 const GATEWAY_BASE = 'https://api.meoo.host/meoo-ai/compatible-mode/v1'
 const CLI_HEADERS = { 'x-meoo-client': 'cli', 'x-meoo-cli-version': '0.5.6' }
 const CONTROL_TIMEOUT_MS = 45_000
 const GATEWAY_TIMEOUT_MS = 25_000
 const CONTEXT_WINDOW_FLOOR = 240_000
-/** 每日登录赠送的积分（官网口径 2000/天，有效期 7 天）。 */
-const DAILY_LOGIN_CREDIT = 2000
 
 const PRICE_LABELS = {
   cheap: '便宜',
@@ -522,14 +522,33 @@ function dailyLoginGrant(payload) {
     if (details.length === 0) continue
     details.sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate))
     const latest = details[details.length - 1]
+    const totalInitial = nonnegative(grant?.totalInitialAmount)
     return {
-      credit: nonnegative(grant?.totalInitialAmount) || details.reduce((sum, detail) => sum + detail.remaining, 0),
+      credit: totalInitial > 0 ? Math.max(1, Math.round(totalInitial / details.length)) : details.reduce((sum, detail) => sum + detail.remaining, 0),
       effectiveDate: latest.effectiveDate,
       expiresDate: latest.expiresDate ?? null,
       remaining: details.reduce((sum, detail) => sum + detail.remaining, 0),
     }
   }
   return undefined
+}
+
+/** 打开系统默认浏览器访问 meoo.com；网页登录态会自动调用 /api/mc/entitlement/init 发放每日登录积分。 */
+function openWebForDailyGrant() {
+  if (process.env.FMH_DISABLE_BROWSER_OPEN === '1') return
+  try {
+    const child = process.platform === 'win32'
+      ? spawn('cmd', ['/c', 'start', '', WEB_URL], { detached: true, stdio: 'ignore', windowsHide: true })
+      : spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [WEB_URL], { detached: true, stdio: 'ignore' })
+    child.on('error', () => {})
+    child.unref()
+  } catch {
+    // 打不开浏览器不抛错：调用方会返回「请手动打开 meoo.com」的提示
+  }
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 export function createMeooAdapter() {
@@ -569,13 +588,13 @@ export function createMeooAdapter() {
     },
 
     /**
-     * 签到：**只读检测，不代领**。
-     *
-     * 秒悟没有签到接口——2000 分是「每天第一次用登录态打开 meoo 网页」时，服务端在
-     * `/api/mc/entitlement/init` 里自动发放的（实测 2026-11-26 08:39:17 打开授权页，
-     * 同一毫秒 points 里出现 DAILY_LOGIN 2000 分、7 天有效）。API Key 打那条路由
-     * 一律 `403 API_KEY_ROUTE_FORBIDDEN`，cli-compat 面也没有 checkin/init 路由，
-     * 所以魔桥只做两件事：查今天到账没有；没到账就提示用户去 meoo 登录一次。
+     * 一键签到：秒悟没有公开的 CLI 领取接口，500 积分由网页登录态打开 meoo.com 时
+     * 服务端在 `/api/mc/entitlement/init` 里自动发放（实测 2026-12-28 打开登录页后
+     * points 里出现当日 DAILY_LOGIN 500 分、7 天有效）。因此有 OAuth 登录态时：
+     *   1. 先查 points，今日已发就直接返回「今日已签到」；
+     *   2. 否则打开系统默认浏览器访问 meoo.com（复用浏览器里已有的登录 Cookie 触发发放），
+     *      随后轮询 points 最多约 20 秒，到账后返回本次到账积分。
+     * 只有 API Key、没有 OAuth 登录态时无法触发网页发放，降级为只读检查并提示用浏览器登录。
      */
     async checkIn(credential) {
       if (!hasControlCredential(credential)) {
@@ -583,26 +602,53 @@ export function createMeooAdapter() {
           credit: 0,
           alreadyCheckedIn: false,
           unavailable: true,
-          detail: '项目服务 AK 读不到积分，无法判断登录赠送',
+          detail: '项目服务 AK 读不到积分，无法判断或触发每日登录赠送，请改用浏览器登录',
         }
       }
       const payload = await controlRequest(credential, 'GET', '/open/v1/cli-compat/account/points')
-      const grant = dailyLoginGrant(payload)
       const today = shanghaiDateKey()
-      if (grant === undefined || grant.effectiveDate.slice(0, 10) !== today) {
+      let grant = dailyLoginGrant(payload)
+      if (grant !== undefined && grant.effectiveDate.slice(0, 10) === today) {
+        return {
+          credit: grant.credit,
+          alreadyCheckedIn: true,
+          detail: `今日已签到，登录赠送 ${grant.credit} 分${grant.expiresDate !== null ? ` · ${grant.expiresDate} 到期` : ''}`,
+        }
+      }
+      const oauth = str(credential.accessToken) !== undefined || str(credential.refreshToken) !== undefined
+      if (!oauth) {
         const last = grant === undefined
           ? '没有查到登录赠送记录'
           : `最近一次是 ${grant.effectiveDate.slice(0, 10)} 的 ${grant.credit} 分`
         return {
           credit: 0,
           alreadyCheckedIn: false,
-          detail: `今天还没有登录赠送（${last}）：打开 meoo.com 登录一次即到账 ${DAILY_LOGIN_CREDIT} 分，再点「检查到账」`,
+          detail: `今天还没有登录赠送（${last}）：API Key 无法触发网页签到，请改用浏览器登录后点「一键签到」`,
         }
       }
+      const before = parsePoints(payload).remaining
+      openWebForDailyGrant()
+      for (let attempt = 0; attempt < 12; attempt++) {
+        await wait(1500)
+        const fresh = await controlRequest(credential, 'GET', '/open/v1/cli-compat/account/points')
+        grant = dailyLoginGrant(fresh)
+        if (grant !== undefined && grant.effectiveDate.slice(0, 10) === today) {
+          const gained = Math.max(0, parsePoints(fresh).remaining - before) || grant.credit
+          return {
+            credit: gained,
+            alreadyCheckedIn: false,
+            detail: `签到成功，到账 ${gained} 积分（已打开 meoo.com 触发每日登录赠送）`,
+          }
+        }
+      }
+      const last = grant === undefined
+        ? '没有查到登录赠送记录'
+        : `最近一次是 ${grant.effectiveDate.slice(0, 10)} 的 ${grant.credit} 分`
       return {
-        credit: grant.credit,
-        alreadyCheckedIn: true,
-        detail: `登录赠送 ${grant.credit} 分${grant.expiresDate !== null ? ` · ${grant.expiresDate} 到期` : ''}`,
+        credit: 0,
+        alreadyCheckedIn: false,
+        needsSite: true,
+        detail: `已打开 meoo.com，今天还没有登录赠送（${last}）：请在打开的浏览器页保持登录，到账后点「刷新」查看`,
       }
     },
 
