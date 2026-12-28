@@ -16,8 +16,8 @@
         "zh": "FreeModel Hub"
       },
       "description": {
-        "en": "Use free AI models directly inside DeepSeek Harness: keyless free lanes, platform account logins, 7 daily check-in free-credit providers, model multipliers and one-click check-in, token saving, and a local OpenAI-compatible gateway. Install one plugin and go—no extra setup.",
-        "zh": "在 DeepSeek Harness 内直接使用免费 AI 模型：免密免费线路、平台账号登录、7 个每日签到免费额度渠道、模型倍率与一键签到、Token 压缩，以及本地 OpenAI 兼容网关；装一个插件即可用，无需额外配置。"
+        "en": "Use free AI models directly inside DeepSeek Harness: keyless free lanes, platform account logins, 5 daily check-in free-credit providers, model multipliers and one-click check-in, token saving, and a local OpenAI-compatible gateway. Install one plugin and go—no extra setup.",
+        "zh": "在 DeepSeek Harness 内直接使用免费 AI 模型：免密免费线路、平台账号登录、5 个每日签到免费额度渠道、模型倍率与一键签到、Token 压缩，以及本地 OpenAI 兼容网关；装一个插件即可用，无需额外配置。"
       },
       "icon": "https://raw.githubusercontent.com/Allusiro/dsh-free-model-hub/main/icon.svg",
       "author": "FreeModel Hub contributors",
@@ -27,15 +27,15 @@
       },
       "versions": [
         {
-          "version": "0.6.5",
-          "publishTimestamp": 1798443963,
+          "version": "0.6.6",
+          "publishTimestamp": 1798446302,
           "source": {
             "type": "git",
             "url": "https://github.com/Allusiro/dsh-free-model-hub",
-            "commit": "13883436c671e3d3c2777978a18fdb0a5123af6a"
+            "commit": "18a734802d359627fe8a6844a0645bde31671ec9"
           },
           "engines": {
-            "dsh": "^0.3.0-rc.4"
+            "dsh": ">=0.3.0-rc.4"
           }
         }
       ]
