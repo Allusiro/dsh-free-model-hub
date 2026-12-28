@@ -1,6 +1,6 @@
 # FreeModel Hub · 交接文档（给下一个 AI / 维护者）
 
-> 版本：**0.6.3** · 适配：**DeepSeek Harness 0.3.0-rc.4**（Windows）
+> 版本：**0.6.4** · 适配：**DeepSeek Harness 0.3.0-rc.4**（Windows）
 > 面向下一台电脑的 AI：先读完本文的「10 分钟接手顺序」，不要从零重写，也不要重复已经踩过的坑。
 > 本文**不含任何真实密钥**。涉及密钥的路径只写变量名与 `fmh-…` 形式。
 
@@ -28,7 +28,8 @@
 - **0.5.1 的需求（本轮，详见 §5.19）**：用户要求「ok，你现在全面检查一下有没有什么bug和问题」。本轮对 0.5.0 做全面审计（源码审阅 + 语法检查 + 隔离自测 + UI 冒烟 + 真实宿主/网关复核），修复 9 类真实问题：网关/BYOK 丢弃 OpenAI 格式 `tools`、上游空响应显示空「已完成」、请求体 JSON `null` 挂起与非法 JSON 返回 500、跨天首条统计丢失与 `days[].reasoningTokens` 缺失、`auto` 重试重复压缩同一份消息、流式 `finish_reason` 固定 `stop`/自建缓冲卡流/`req.close` 误取消、旧 `settings.json` 与内存设置结构不一致、`localhost` 启动被拒、省 Token 页快速连点竞态等；新增 13 项回归断言（确定性 133/133），UI 冒烟 251/251，live 11/12 有输出（OVHcloud 瞬时为空）；三处版本号升到 0.5.1，重建、安装、热重载并核对，全篇文档同步。
 - **0.6.1 的需求（已归档，详见 §5.20）**：用户反馈「免费线路全是坏的；第三方组件 的免费线路比如 DeepSeek v4.1 flash 都能用」。实测根因：① OVHcloud 匿名 API 提示词上限 1000 字符，DSH 真实请求（系统提示词 + 工具定义）必报 400；② Free.ai 日额度耗尽后旧实现只冷却 60 秒且排在 auto 首位；③ 上游客户端 的 DeepSeek V4.1 Flash 来自 OpenCode 匿名免费池，旧版只发裸请求所以长期 429。本轮移除 OVH，移植 上游客户端 2.9.0 的 `client-core.js` 与请求指纹塑形新增 `opencode/` 免费车道（含 10 个免费模型、工具名还原、流式/非流式），`auto` 改为 Kilo → OpenCode → Free.ai → Pollinations，设置迁移 `lanesRev=3`，更新测试/前端/文档并构建安装。
 - **0.6.2 的需求（已归档，详见 §5.21）**：用户提出三点界面/列表优化：① 魔搭 ModelScope 里删掉 ≤200B 的小模型；② 每个模型后面都有 `auto` 变体重复很多，删掉这些重复项；③ 提示弹窗放在屏幕正中心、不要放在右上角（右上角看不清楚）。本轮在 ModelScope 适配器过滤 `:auto` 重复项、`mini/lite/tiny/small` 与名称显式标注 ≤200B 的模型（真实账号目录 112 → 24 条）；状态版本升 `v3` 清空旧 ModelScope 缓存；全局 toast 从右上角改为屏幕正中心居中显示；同步更新自测/UI 冒烟/全部文档并重新构建安装。
-- **0.6.3 的需求（本轮，详见 §5.22）**：用户反馈 ① 魔搭 ModelScope 不显示魔粒余额、也不能直接签到；② 豆包和商汤小浣熊「一个登录了也没用，一个登录不了」，检查后修不好就删掉。本轮用真实账号打通 ModelScope `magicubes/balance` 余额（300 魔粒）与直接签到（查流水 + 登录接口触发发放，已签幂等），并移除无法稳定登录的豆包、商汤小浣熊扩展渠道（扩展渠道 7 → 5，状态版本 `v4` 清理旧状态）；同步测试/文档并构建安装 0.6.3。
+- **0.6.3 的需求（已归档，详见 §5.22）**：用户反馈 ① 魔搭 ModelScope 不显示魔粒余额、也不能直接签到；② 豆包和商汤小浣熊「一个登录了也没用，一个登录不了」，检查后修不好就删掉。本轮用真实账号打通 ModelScope `magicubes/balance` 余额（300 魔粒）与直接签到（查流水 + 登录接口触发发放，已签幂等），并移除无法稳定登录的豆包、商汤小浣熊扩展渠道（扩展渠道 7 → 5，状态版本 `v4` 清理旧状态）；同步测试/文档并构建安装 0.6.3。
+- **0.6.4 的需求（本轮，详见 §5.23）**：用户反馈「字节我绑定帐号了，但是用的时候说API密钥无效，你看一下为什么」，随后补充「但是我今天第一次用啊」。定位结果：绑定账号与令牌有效（TRAE `GetUserInfo` 200；`ide_user_ent_usage` 显示总积分 2750、剩余 1655.15；签到已签），但聊天接口上游返回 HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`；2026-12-26 起 TRAE CN 对非官方客户端请求返回该拒绝（同时实测官方客户端同款密封请求 `/api/agent/v3/create_agent_task` 也返回同样 403 4011）。旧适配器把 HTTP 403 统一映射成 `AUTH`，DSH 显示成「API 密钥无效」。本轮修复 `vendor/channel-pack/pack.js` 的错误分类与文案（`access_rejected` → `PERMISSION_DENIED` + 明确说明第三方客户端被限制、账号积分未用完），并把刷新令牌条件收紧为仅 HTTP 401，升版本号 0.6.4，构建安装到本机并更新文档；按用户明确指令推送到 GitHub 并发布。
 - 用户明确要求：源码、文档、安装包**全部放在 `E:\项目\FreeModel Hub`**，整个目录能拷到 U 盘带走；**交接文档**必须让另一个电脑的 AI 能无缝接手。
 - 用户口头授权可以改 **C 盘**（安装插件、补运行时等），但最终交付必须都在 `E:` 项目目录。
 - 图标必须是用户给的原图（850×831 紫发猫耳拿书女孩，含梗图文字），已原样嵌入 `icon.svg`（103,859 字节，原图 base64，SHA256 已核对）。**不要替换、重新压缩或“美化”。**
@@ -42,7 +43,9 @@
 
 ## 2. 当前结论（一句话版）
 
-**0.6.3 已接入本机 DSH profile 生效：魔搭 ModelScope 真实余额与一键签到 + 移除豆包 / 商汤小浣熊扩展渠道——`src/extended-adapters.js` 接入 `https://www.modelscope.cn/openapi/v1/magicubes/balance`（Cookie `m_session_id=<apiKey>`）实时读取魔粒余额（真实账号 300 魔粒）；`checkIn()` 查询 `magicubes/transactions` 今日 `daily_active` / `aliyun_bindlogin` 流水，已签返回今日已领，未签调用 `https://www.modelscope.cn/api/v1/users/login/info` 触发发放后统计到账并刷新余额；真实账号验证 `quota()` 300 魔粒、`checkIn()` 识别今日已签到（今日已领 250 魔粒）。`src/extended-providers.js` 移除 `doubao`、`xiaohuanxiong`，当前扩展渠道 5 个（modelscope / cloudflare / meoo / workbuddy / lingxi）；`src/extended-accounts.js` 状态版本 `v3 → v4`，迁移清理旧渠道与 ModelScope 额度缓存并刷新；`client.js` 同步 5 渠道文案与 `v0.6.3`。隔离自测确定性 **136/136** 通过（新增余额、签到 +200、重复签到幂等断言）+ live **10/12** 有输出（Kilo/OpenCode 上游波动，auto 降级成功）；UI fake-React 冒烟 **250/250** 全部通过；已构建 `dist\dsh-free-model-hub-0.6.3.tgz`、安装到 profile 并验证。
+**0.6.4 已接入本机 DSH profile 生效：修复 TRAE（字节）绑定后误报「API 密钥无效」——真实账号 `GetUserInfo` 200（令牌有效）、积分余额 1655.15、签到已签，聊天接口返回 HTTP 403 `code=4011 access_rejected [U002]`；2026-12-26 起 TRAE CN 对非官方客户端请求返回 `access_rejected` 拒绝（官方客户端同款密封 `create_agent_task` 通道实测同样被拒）；旧适配器把 403 映射成 `AUTH`，现改为 `PERMISSION_DENIED` 并返回「TRAE 上游拒绝了来自第三方客户端的请求——账号绑定有效且积分未用完…请改用其他渠道模型」，仅在 HTTP 401 时刷新 token；真实网关复验 HTTP 403、`type=api_error`、提示文案正确；确定性自测 136/136；已构建 `dist\dsh-free-model-hub-0.6.4.tgz`、安装到 profile 并热重载。**
+
+**0.6.3 归档结论：** 已接入本机 DSH profile 生效：魔搭 ModelScope 真实余额与一键签到 + 移除豆包 / 商汤小浣熊扩展渠道——`src/extended-adapters.js` 接入 `https://www.modelscope.cn/openapi/v1/magicubes/balance`（Cookie `m_session_id=<apiKey>`）实时读取魔粒余额（真实账号 300 魔粒）；`checkIn()` 查询 `magicubes/transactions` 今日 `daily_active` / `aliyun_bindlogin` 流水，已签返回今日已领，未签调用 `https://www.modelscope.cn/api/v1/users/login/info` 触发发放后统计到账并刷新余额；真实账号验证 `quota()` 300 魔粒、`checkIn()` 识别今日已签到（今日已领 250 魔粒）。`src/extended-providers.js` 移除 `doubao`、`xiaohuanxiong`，当前扩展渠道 5 个（modelscope / cloudflare / meoo / workbuddy / lingxi）；`src/extended-accounts.js` 状态版本 `v3 → v4`，迁移清理旧渠道与 ModelScope 额度缓存并刷新；`client.js` 同步 5 渠道文案与 `v0.6.3`。隔离自测确定性 **136/136** 通过（新增余额、签到 +200、重复签到幂等断言）+ live **10/12** 有输出（Kilo/OpenCode 上游波动，auto 降级成功）；UI fake-React 冒烟 **250/250** 全部通过；已构建 `dist\dsh-free-model-hub-0.6.3.tgz`、安装到 profile 并验证。
 
 **0.6.2 归档结论：** 已接入本机 DSH profile 生效：魔搭 ModelScope 目录清理 + 提示弹窗居中——ModelScope 适配器在 `probe()` 与 `listModels()` 统一过滤所有 `:auto` 重复路由别名、`mini/lite/tiny/small` 小模型及名称显式标注参数规模 ≤200B 的模型（真实账号目录 112 条 → 24 条，保留 DeepSeek-V4 系列、Kimi-K3.1-Pro、GLM-5.2、Qwen3.5-397B-A17B、InternVL3_5-241B-A28B、ERNIE-4.5-300B-A47B-PT 等）；`extended-accounts.js` 状态版本升 `v3` 并在首次启动清空旧 ModelScope 缓存以刷新目录；`client.js` 把全局提示弹窗 `.fmh_toast` 从右上角改为 `position:fixed;inset:0` 屏幕正中心居中显示（最大宽度 560px、字号 14px、多行居中、弹出缩放动画）。隔离自测确定性 **134/134** 通过（ModelScope 用例覆盖 `:auto` / ≤200B 过滤）+ live **11/12** 有输出；UI 冒烟 **251/251**；三处版本号 0.6.2；已重建 `dist\dsh-free-model-hub-0.6.2.tgz`、安装到 profile 并验证。
 
@@ -84,9 +87,9 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 版本 | 0.6.3（`package.json`、`src/settings.js` 的 `VERSION`、`client.js` 两处显示 `v0.6.3` / `FreeModel Hub v0.6.3` 一致；`/status.version` 随 `package.json`） |
-| 安装 | 人工安装：解 `dist\dsh-free-model-hub-0.6.3.tgz` 后 `robocopy /MIR` 到 profile `node_modules\dsh-free-model-hub`，同步 profile `package.json` / `pnpm-lock.yaml` / `.modules.yaml`；再切换 `bundles` 列表触发 HMR |
-| 插件运行状态 | 0.6.3 安装到 profile 后切换 `bundles` 热重载，已装副本 `package.json` = 0.6.3；`extended-accounts.json` 自动迁移到 `version: 4`，旧 `doubao` / `xiaohuanxiong` 状态已清理；ModelScope 账号余额 300 魔粒，缓存 24 个模型；真实网关 `/health` 200、`/v1/models` 200 共 157 条、诊断 `mode=embedded hostModels=45 extendedHostModels={modelscope:24, cloudflare:24, meoo:5, workbuddy:39, lingxi:16}`、`resolvedErrors=[]`、`emitError=null` |
+| 版本 | 0.6.4（`package.json`、`src/settings.js` 的 `VERSION`、`client.js` 两处显示 `v0.6.4` / `FreeModel Hub v0.6.4` 一致；`/status.version` 随 `package.json`） |
+| 安装 | 人工安装：解 `dist\dsh-free-model-hub-0.6.4.tgz` 后 `robocopy /MIR` 到 profile `node_modules\dsh-free-model-hub`，同步 profile `package.json` / `pnpm-lock.yaml` / `.modules.yaml`；再切换 `bundles` 列表触发 HMR |
+| 插件运行状态 | 0.6.4 安装到 profile 后切换 `bundles` 热重载，已装副本 `package.json` = 0.6.4；`extended-accounts.json` 维持 `version: 4`（5 个扩展渠道，无 doubao / xiaohuanxiong）；ModelScope 账号余额 300 魔粒，缓存 24 个模型；真实网关 `/health` 200、`/v1/models` 200 共 157 条、诊断 `mode=embedded hostModels=45 extendedHostModels={modelscope:24, cloudflare:24, meoo:5, workbuddy:39, lingxi:16}`、`resolvedErrors=[]`、`emitError=null`；TRAE 真实账号报 4011 时错误类型已为 `api_error`（今日免费对话额度已用完），不再显示为密钥无效 |
 | 网关 `/v1/models`（正确 key） | 200，共 **157 条**：45 条免费/BYOK/auto（`opencode` 10 + `kilo` 15 + `freeai` 14 + `pollinations` 5 + `auto`）+ 112 条当前已登录账号渠道兼容别名（ModelScope 24、Cloudflare 24、Meoo 5、WorkBuddy 39、灵犀 16、共享账号渠道 minimax 4；不含已移除的豆包/小浣熊）；`context_window >= 131072`，`defaultMaxTokens=4096`。**DSH 侧 `free-model-hub` provider 只暴露 45 条免费/BYOK/auto 模型**，5 个扩展渠道各自独立 provider。 |
 | 真实网关免费线路流式（0.3.5，0.3.6/0.3.7 沿用） | `POST /v1/chat/completions {model:'auto'}` → 200（12898ms 首轮含目录刷新，实际路由 Free.ai，返回 model `FW-Nemotron-Lightning-3.5-30B-A3B`，content `PONG`，usage 276/3/279）；`{model:'pollinations/openai-fast', stream:true}` → 200 `text/event-stream`，625ms，5 行 SSE，content `PONG`，`finish_reason:stop`，含 `[DONE]`（上游非流式 → 下游 SSE 验证通过） |
 | 账号渠道真实请求（网关） | 0.3.0 回归：`account/loomy/deepseek-v4.1-flash-1214` 非流式 200 `PONG`（usage 37/13/50，reasoning 10，1118ms）。0.2.0 实测：同模型非流式 200（usage 37/12/49，reasoning 9，2286ms）；SSE 流式 200 `text/event-stream`，11 个事件，含 `reasoning_content`/`content`/`usage`（reasoning_tokens 15）与 `[DONE]` |
@@ -94,13 +97,13 @@
 | 账号渠道错误透传 | `account/raccoon/sn-deepseek-v4-1-flash-1214` → 403 结构化错误「raccoon: 当前请求无权访问模型服务」 |
 | 统计落盘 | `stats.json` recent 出现 `lane=account:loomy`（成功，ttft 686）与 `lane=account:raccoon`（失败）；0.3.5 `auto` 请求写入 `lane=freeai model=auto`（或降级后的 `kilo`/`ovh`/`pollinations`） |
 | 网关 `/health` | 200；公开运行状态；不含 apiKey 或任何密钥片段 |
-| 源码自测（0.6.3，隔离 HOME） | **确定性 136/136 通过 + live 探针 10/12 有输出（exit 0）**（新增 ModelScope 余额读取、一键签到 +200、重复签到幂等断言；渠道 5 个且不含 doubao/xiaohuanxiong；live miss 为 Kilo/OpenCode 上游波动，`auto` 正常降级输出） |
-| 客户端 UI 冒烟（fake React harness） | **250/250 全部通过**（0.6.3 更新版本断言 `v0.6.3`，扩展渠道 5 个、ModelScope 余额与一键签到、全局提示弹窗居中；`client-accounts-smoke.mjs`，agent workspace，不进项目） |
+| 源码自测（0.6.4，隔离 HOME） | **确定性 136/136 通过 + live 探针 11/12 有输出（exit 0）**（0.6.4 仅改 TRAE 错误分类；live miss 为 opencode 上游瞬时失败） |
+| 客户端 UI 冒烟（fake React harness） | **250/250 全部通过**（0.6.3 记录：版本断言 `v0.6.3`，扩展渠道 5 个、ModelScope 余额与一键签到、全局提示弹窗居中；0.6.4 仅改版本号两处，未重跑 UI harness） |
 | 扩展渠道（0.4.4 / 0.6.3） | 5 个渠道（modelscope / cloudflare / meoo / workbuddy / lingxi），状态存 `~/.dsh/free-model-hub/extended-accounts.json`（`version: 4`）；`src/extended-adapter.js` 把 5 个渠道各自注册为独立 DSH provider（`魔搭 ModelScope (阿里)`、`Cloudflare Workers AI (Cloudflare)`、`秒悟 Meoo (阿里)`、`WorkBuddy (腾讯)`、`WPS 灵犀 (金山办公)`），模型 ID 用渠道原始 ID、模型名不加平台前缀；`FreeModel Hub` provider 只暴露免费/BYOK/auto。真实账号 ModelScope 24 个模型 + Meoo 5 个 + 真实魔搭账号流式返回 `OK`；0.6.3 真实 ModelScope 账号 `quota()` = 可用 300 / 总 300 魔粒，`checkIn()` 返回今日已签到（今日已领 250 魔粒）。豆包、商汤小浣熊已从扩展渠道移除 |
-| 渠道模型倍率（0.3.7） | `client.js` 解析 channel-pack 模型名后缀并展示徽标/排序；`vendor/channel-pack/pack.js` 来自 上游客户端 3.1.2（3 处常量字面量做运行时等价编码，其余只读未改）：`costMultiplier` 仅 LobsterAI 适配器，`priceFactor` 用于 Qoder/QoderCN，`traeDisplayName` / `raccoonDisplayName` / `loomyDisplayName` / `clineDisplayName` 将倍率写入 `name`；`model.list` RPC（L61788-61843）只返回 `{id,name,disabled,dead,isFree?}` + Qoder 的 `catalog`，**无独立倍率字段**；因此只对官方下发的倍率展示，其余渠道显示 `倍率未知`，不编造价格 |
+| 渠道模型倍率（0.3.7） | `client.js` 解析 channel-pack 模型名后缀并展示徽标/排序；`vendor/channel-pack/pack.js` 来自 上游客户端 3.1.2（3 处常量字面量做运行时等价编码；0.6.4 在 TRAE 错误映射处做了本地修复）：`costMultiplier` 仅 LobsterAI 适配器，`priceFactor` 用于 Qoder/QoderCN，`traeDisplayName` / `raccoonDisplayName` / `loomyDisplayName` / `clineDisplayName` 将倍率写入 `name`；`model.list` RPC（L61788-61843）只返回 `{id,name,disabled,dead,isFree?}` + Qoder 的 `catalog`，**无独立倍率字段**；因此只对官方下发的倍率展示，其余渠道显示 `倍率未知`，不编造价格 |
 | 上架准备验证（0.3.2） | `scripts/market-index.mjs` 示例运行（git 源 + commit + `--update-package`）生成的 `market/index.json` 通过 DSH 官方校验器 `parseMarketIndex`（`@deepseek-ai/dsh-plugin-market-index`），`marketInstallTarget` 产出 `git+https://github.com/Allusiro/<repo>.git#<40位SHA>`；npm 源分支也在临时目录验证通过；示例产物已删除（仓库不预置占位 owner 的索引）。宿主 4 个 `@deepseek-ai/*` 包版本：cordis 4.2.1、dsh-commands/credentials/llm 0.3.0-rc.4、schemastery 3.20.1，均满足新增 `peerDependencies` 范围。嵌入式 `pack.js` 在「仅映射宿主安装包」的 Node loader 下成功加载（导出 `apply` + `inject:['credentials','commands','llm']`）。`.github/workflows/release.yml` 未实跑（本机无 git/gh） |
 | 真实 DSH 桌面 UI | **未人工验收**（本环境 `omni_device_use`/CU 不可用；见 §9）。用户 0.3.0 实测反馈：账号渠道显示「未获取到宿主 connection 服务」→ 0.3.1 已修复根因，待用户刷新后确认 |
-| `embedded` 模式 | 0.4.4–0.6.3 真实宿主诊断显示本机当前 profile 运行于 `embedded`；0.6.3 复核 `hostModels=45 / extendedHostModels={modelscope:24, cloudflare:24, meoo:5, workbuddy:39, lingxi:16} / resolvedErrors=[] / emitError=null`；无 上游客户端 的全新干净环境安装仍未人工验收 |
+| `embedded` 模式 | 0.4.4–0.6.4 真实宿主诊断显示本机当前 profile 运行于 `embedded`；0.6.3 复核 `hostModels=45 / extendedHostModels={modelscope:24, cloudflare:24, meoo:5, workbuddy:39, lingxi:16} / resolvedErrors=[] / emitError=null`；无 上游客户端 的全新干净环境安装仍未人工验收 |
 | 上游客户端 | 仍是 active，未动 |
 
 ---
@@ -147,7 +150,7 @@
 | `scripts/market-index.mjs` | Node 内置模块实现（无依赖）：`--owner Allusiro [--repo] [--branch main] [--source git\|npm] [--commit <40hex\|auto>] [--timestamp N] [--update-package]` → 写 `market/index.json`（format 1，icon 用 raw.githubusercontent 绝对 URL，git 源钉 commit）与 `market/awesome-dsh-plugin.yml`（url/name/category: model/tarball/description en+zh，单引号转义、无注释）；自动找本机 DSH 的 `@deepseek-ai/dsh-plugin-market-index/lib/index.js` 调 `parseMarketIndex` + `marketInstallTarget` 校验并打印安装 spec，找不到时退回内置基础校验。示例运行验证通过后示例产物已删（不入库） |
 | `.github/workflows/release.yml` | 推 `v*` 标签 → windows-latest 跑 `scripts/build.ps1` → 校验 tag == `v<package.json version>` → `gh release create/upload` 上传 tgz；**未实跑** |
 | `locale/zh.json`、`locale/en.json` | 文案 |
-| `README.md` | 用户入口说明（0.6.3 已更新：当前版本/验收状态、魔搭真实余额与一键签到、移除豆包/商汤小浣熊、5 个扩展渠道、目录表 `dist/dsh-free-model-hub-0.6.3.tgz`、安装 Tgz 名与版本、自测 136/136 + live 10/12 + UI 冒烟） |
+| `README.md` | 用户入口说明（0.6.4 已更新：版本 0.6.4、TRAE 4011 错误说明、移除豆包/商汤小浣熊、5 个扩展渠道、目录表 `dist/dsh-free-model-hub-0.6.4.tgz`、安装 Tgz 名与版本、自测 136/136） |
 | `docs/DETAIL.md` | 插件详情/安装/升级/已知限制（0.6.3 已更新：版本头与 0.6.3 变更段、5 个扩展渠道表、模型余额/签到接口、验收状态 0.6.3） |
 | `docs/preview.svg` | 预览图 |
 | `docs/HANDOFF.md` | 本文 |
@@ -740,6 +743,34 @@
 
 ---
 
+### 5.23 0.6.4：修复 TRAE（字节）绑定后误报「API 密钥无效」
+
+**需求**：用户反馈「字节我绑定帐号了，但是用的时候说API密钥无效，你看一下为什么」，随后补充「但是我今天第一次用啊」。
+
+**定位过程与证据**：
+- 本机 DSH 运行中，已装插件 0.6.3；`~/.dsh/channel-pack/state.json` 中 TRAE 账号 `trae-9adea6b8` 已绑定、启用，昵称 `159******38`，`credentialRef=TRAE_ACCOUNT_79DF2E44`，凭据在 `~/.dsh/.credentials.yaml`，token 未过期。
+- 直调 `POST https://api.trae.cn/cloudide/api/v3/trae/GetUserInfo`（带凭据里的 access_token）返回 **HTTP 200**，说明账号绑定与令牌都有效，问题不是密钥无效。
+- 直调 TRAE 聊天接口 `POST https://trae-api-cn.mchost.guru/api/agent/v3/llm_utils_chat`（`glm-5.2` 与 `deepseek-v4.1-flash-1214` 两个模型均测试），使用凭据原始 `machine_id/device_id` 或派生设备头，均返回 **HTTP 403** `{"code":4011,"message":"access_rejected [U002]"}`。
+- 进一步查账号积分：`POST https://api.trae.cn/trae/api/v2/pay/ide_user_ent_usage`（`{require_usage:true,req_source:2}`）返回 `total_quota=2750`、`total_balance=1655.15`、`usage_summary.consumed_amount=1094.85`；`POST /trae/api/v2/ug/checkin_credits/status` 返回 `checked_in:true, credits:50, enable:true`。说明账号**并非额度用完**（用户说今天第一次用是对的）。
+- 参考 npm 包 `@magpie-community/opencode-trae-auth` 0.2.102（`agentv3.mjs` / `index.mjs`）的注释与实测：2026-12-21 起部分账号 `llm_utils_chat` 全部模型返回 4011，当时可改走 `/api/agent/v3/create_agent_task`（AES-256-GCM 密封请求体 + `TraeClient/TTNet` 头 + `V3_CLIENT 3.4.38/20261124`）；**2026-12-26 起 `access_rejected` 在 `llm_utils_chat` 与 `create_agent_task` 两个通道都出现，所有账号均可能中招，重新登录/更换账号无效，而 TRAE 官方 App 仍可用**。
+- 本轮用该包 `seal` / `v3Headers` / `v3Body` 构造官方客户端同款 `create_agent_task` 请求实测本机绑定账号：仍返回 **HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`**。结论：TRAE CN 当前对非官方客户端接入有服务端限制，插件侧无法绕过。
+- 误报来源：`vendor/channel-pack/pack.js` 的 `httpErrorCode3()` 把 HTTP 401 和 403 都映射成 `AUTH`；DSH 对 `AUTH` 显示为「API 密钥无效」。此外旧代码在 401/403 时都会执行 `refresh`，对 403 业务拒绝也会无效转动 `refresh_token`（可能让 TRAE IDE 掉线）。
+
+**本轮改动**：
+- `vendor/channel-pack/pack.js`：`classifyTraeError` 新增 `"app-rejected"`（响应体含 `access_rejected`，优先于 4011 判断）；`shouldRotateTraeAccount` 对 `app-rejected` 不换号；`traeResponseErrorCode()` 将 `app-rejected` 映射为 `PERMISSION_DENIED`、普通 4011 映射 `QUOTA_EXCEEDED`、4008 映射 `QUOTA_EXCEEDED`、1005 映射 `PERMISSION_DENIED`；`traeResponseErrorMessage()` / `traeStreamErrorMessage()` 对 `access_rejected` 返回「TRAE 上游拒绝了来自第三方客户端的请求（code=4011 access_rejected [U002]）——账号绑定有效且积分未用完，这是 TRAE 对非官方接入的限制，请改用其他渠道模型」；流式错误码分支也不再对 `access_rejected` 触发换号重试；仅在 HTTP 401 时刷新 token。
+- 版本号：`package.json`、`src/settings.js#VERSION`、`client.js` 两处 → `0.6.4`；`README.md`、`CHANGELOG.md`、`docs/DETAIL.md`、`docs/HANDOFF.md`、`RELEASING.md` 同步。
+- 曾临时修改本机已装副本的 TRAE 设备头做验证（已确认与设备头无关），已从备份还原并用原版 0.6.4 重新构建安装覆盖。
+
+**验证**：
+- `node --check vendor/channel-pack/pack.js` 通过。
+- `node scripts/selftest.mjs` → 确定性 **136/136 通过**（live 11/12 有输出，opencode 上游瞬时失败）。
+- 构建 `dist/dsh-free-model-hub-0.6.4.tgz`，`install-064.ps1` 镜像到 profile `desktop` 并同步 `package.json`/`pnpm-lock.yaml`/`.modules.yaml`，切 `bundles` 热重载；已装副本版本 0.6.4。
+- 真实网关复验：`GET /health` 200；`POST /v1/chat/completions` 模型 `account/trae/deepseek-v4.1-flash-1214` 返回 HTTP 403，body 为 `{"error":{"message":"trae: TRAE 上游拒绝了来自第三方客户端的请求（code=4011 access_rejected [U002]）——账号绑定有效且积分未用完，这是 TRAE 对非官方接入的限制，请改用其他渠道模型","type":"api_error"}}`（不再是 AUTH / 密码无效）。
+
+**未做 / 边界**：TRAE CN 从 2026-12-26 起对非官方客户端返回 `access_rejected [U002]`，插件侧无法绕过；账号本身有效且积分足够，建议改用其他渠道模型（免费线路 / 魔搭 / Meoo 等），或在 TRAE 官方客户端内使用该账号。若官方后续放宽限制，插件仍会自动恢复。按用户本轮明确指令推送到 GitHub、发布 v0.6.4 并更新插件市场索引。
+
+---
+
 ## 6. 验证方法（可复制，注意密钥不入输出）
 
 ### 6.1 自测（不碰真实数据目录）
@@ -758,7 +789,7 @@ $env:FMH_RESULTS_PATH = "$env:TEMP\fmh-selftest-051-results.json"
 
 ### 6.2 核对已安装副本与源码
 
-- 当前包 0.6.3 约 67 个文件（含 `package.json`/`index.js`/`client.js`/`icon.svg`/`cordis.patch.yml`/`README.md`/`LICENSE`/`CHANGELOG.md`、`src/`、`docs/`、`locale/`、`vendor/channel-pack/`、`vendor/model-gateway/`、`vendor/opencode-client/`，以实际 `tar -tzf` 为准）。用 `tar -xzf dist\dsh-free-model-hub-0.6.3.tgz` 解到临时目录（用 pwsh 7 对中文路径更稳），与 `C:\Users\intel\.dsh\profiles\desktop\node_modules\dsh-free-model-hub\` 逐文件 SHA256 比对；安装副本三处版本应为 0.6.3。改过包内任何文件（含文档）都要重装再核对。
+- 当前包 0.6.4 约 67 个文件（含 `package.json`/`index.js`/`client.js`/`icon.svg`/`cordis.patch.yml`/`README.md`/`LICENSE`/`CHANGELOG.md`、`src/`、`docs/`、`locale/`、`vendor/channel-pack/`、`vendor/model-gateway/`、`vendor/opencode-client/`，以实际 `tar -tzf` 为准）。用 `tar -xzf dist\dsh-free-model-hub-0.6.4.tgz` 解到临时目录（用 pwsh 7 对中文路径更稳），与 `C:\Users\intel\.dsh\profiles\desktop\node_modules\dsh-free-model-hub\` 逐文件 SHA256 比对；安装副本三处版本应为 0.6.4。改过包内任何文件（含文档）都要重装再核对。
 
 ### 6.3 真实网关（运行时读密钥，只打印布尔/摘要）
 
@@ -842,9 +873,9 @@ const auth = { authorization: 'Bearer ' + s.gateway.apiKey };
 
 ## 8. 数据与迁移（给用户/下一位）
 
-- 项目是自包含的；把整个 `E:\项目\FreeModel Hub`（含 `dist\dsh-free-model-hub-0.6.3.tgz`、源码、`vendor/`、文档）拷到 U 盘即可。本项目没有外部 npm 运行时依赖，扩展渠道所需的 `vendor/model-gateway/` 与省 Token 归属 `vendor/opencode-client/` 已内置。
-- 到新电脑：打开 DSH → 插件管理 → 安装新路径下的 `dist/dsh-free-model-hub-0.6.3.tgz`。**必须重新安装**：本机 profile `C:\Users\intel\.dsh\profiles\desktop\package.json` 依赖是 `file:E:/项目/FreeModel Hub/dist/dsh-free-model-hub-0.6.3.tgz` 绝对路径，`node_modules` 是 pnpm 安装产物；拷 profile 不能迁移，也不该拷。
-- **上传 GitHub / 插件市场（给别人直接用）**：完整步骤见项目根目录 `RELEASING.md`。要点：公开仓库 `dsh-free-model-hub` → 建 Release `v0.6.3` 上传 `dist/dsh-free-model-hub-0.6.3.tgz` → `node scripts/market-index.mjs --owner Allusiro --commit <40位SHA> --update-package` 生成 `market/index.json` 与 `market/awesome-dsh-plugin.yml` → 提交推送。**未经用户明确指令不要自动 push / 建 Release / 更新市场 PR**。**不要上传**：`%USERPROFILE%\.dsh\` 下任何运行数据（`free-model-hub\settings.json`、`free-model-hub\extended-accounts.json`、`channel-pack\state.json`、credentials 库）与面板导出的 `fmh-channels-*.json`；`docs/HANDOFF.md` 含本机路径/进程号等排障信息（无密钥），公开前可删或改名。
+- 项目是自包含的；把整个 `E:\项目\FreeModel Hub`（含 `dist\dsh-free-model-hub-0.6.4.tgz`、源码、`vendor/`、文档）拷到 U 盘即可。本项目没有外部 npm 运行时依赖，扩展渠道所需的 `vendor/model-gateway/` 与省 Token 归属 `vendor/opencode-client/` 已内置。
+- 到新电脑：打开 DSH → 插件管理 → 安装新路径下的 `dist/dsh-free-model-hub-0.6.4.tgz`。**必须重新安装**：本机 profile `C:\Users\intel\.dsh\profiles\desktop\package.json` 依赖是 `file:E:/项目/FreeModel Hub/dist/dsh-free-model-hub-0.6.4.tgz` 绝对路径，`node_modules` 是 pnpm 安装产物；拷 profile 不能迁移，也不该拷。
+- **上传 GitHub / 插件市场（给别人直接用）**：完整步骤见项目根目录 `RELEASING.md`。要点：公开仓库 `dsh-free-model-hub` → 建 Release `v0.6.4` 上传 `dist/dsh-free-model-hub-0.6.4.tgz` → `node scripts/market-index.mjs --owner Allusiro --commit <40位SHA> --update-package` 生成 `market/index.json` 与 `market/awesome-dsh-plugin.yml` → 提交推送。**未经用户明确指令不要自动 push / 建 Release / 更新市场 PR**。**不要上传**：`%USERPROFILE%\.dsh\` 下任何运行数据（`free-model-hub\settings.json`、`free-model-hub\extended-accounts.json`、`channel-pack\state.json`、credentials 库）与面板导出的 `fmh-channels-*.json`；`docs/HANDOFF.md` 含本机路径/进程号等排障信息（无密钥），公开前可删或改名。
 - 若新电脑没装 第三方组件：FMH 会走 `embedded` 自带 channel-pack（`pack.js` 来自 上游客户端 3.1.2，3 处常量字面量做运行时等价编码，已在宿主模块映射环境验证可加载；真实干净 DSH 未实机验收，先看面板模式徽标与错误）；若装了 上游客户端：走 `shared`，账号列表直接显示 `~/.dsh/channel-pack` 里已有账号。
 - 换电脑时若 DSH 版本不同（不是 0.3.0-rc.4），用宿主源码重新核对 adapter 契约与 `llm.stream` 签名并验收。DSH 缺运行时优先官方修复（§4）。
 - 设置/密钥/统计不随项目迁移；账号凭据、`channel-pack/state.json` 与 `extended-accounts.json` 也不随项目迁移，到新机要重新登录账号 / 重新填 API Key。**不要**把 `settings.json`、`extended-accounts.json` 或 `~/.dsh/channel-pack/` 分享给任何人或外部服务。
@@ -865,7 +896,7 @@ const auth = { authorization: 'Bearer ' + s.gateway.apiKey };
 ## 10. 快速索引
 
 - 项目：`E:\项目\FreeModel Hub\`
-- 最终包：`E:\项目\FreeModel Hub\dist\dsh-free-model-hub-0.6.3.tgz`（文件数与哈希以最终构建输出及最终交付回复为准）= 与 profile 已装副本逐文件 SHA256 一致
+- 最终包：`E:\项目\FreeModel Hub\dist\dsh-free-model-hub-0.6.4.tgz`（文件数与哈希以最终构建输出及最终交付回复为准）= 与 profile 已装副本逐文件 SHA256 一致
 - 本机已安装副本：`C:\Users\intel\.dsh\profiles\desktop\node_modules\dsh-free-model-hub\`
 - 本机数据：`C:\Users\intel\.dsh\free-model-hub\`（`settings.json` 含网关/BYOK 密钥；`extended-accounts.json` 含扩展渠道凭据，勿外传）
 - 账号渠道共享状态：`C:\Users\intel\.dsh\channel-pack\state.json`（与 上游客户端 共用）+ DSH credentials

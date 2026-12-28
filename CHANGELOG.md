@@ -2,6 +2,14 @@
 
 本文件记录面向使用者的主要变更；每版的完整实现、调试与实测记录见 `docs/HANDOFF.md`。
 
+## 0.6.4 (2026-12-28)
+
+修复 TRAE（字节）绑定账号后错误提示「API 密钥无效」的问题：
+
+- **准确区分上游拒绝与登录失效**：真实绑定账号 `GetUserInfo` 返回 200（令牌有效），TRAE 积分接口显示总积分 2750、剩余 1655.15，签到状态已签，因此并非额度用完；但 TRAE 聊天接口返回 HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`。2026-12-26 起 TRAE CN 对非官方客户端请求返回该拒绝（同时实测 `llm_utils_chat` 与官方客户端同款密封请求 `create_agent_task` 均被拒）。此前适配器把 HTTP 403 统一归类为 `AUTH`，DSH 因此显示成「API 密钥无效」。现在 `access_rejected` 单独归类为 `PERMISSION_DENIED`，返回「TRAE 上游拒绝了来自第三方客户端的请求（code=4011 access_rejected [U002]）——账号绑定有效且积分未用完，这是 TRAE 对非官方接入的限制，请改用其他渠道模型」；普通 4011 仍归类为今日次数上限，4008 归类为积分不足。
+- **不再对 403 刷新令牌**：只有 HTTP 401 才刷新 TRAE 登录令牌；403 业务拒绝不再触发 `refresh`，避免无效转动 `refresh_token` 导致 TRAE IDE 掉线。
+- **验证**：真实绑定账号请求 `account/trae/deepseek-v4.1-flash-1214` 返回 HTTP 403、错误类型 `api_error` 且文案准确说明 TRAE 限制第三方客户端；`GetUserInfo` 返回 200、积分余额 1655.15；隔离自测确定性 **136/136** 通过。
+
 ## 0.6.3 (2026-12-28)
 
 魔搭 ModelScope 余额 / 直接签到，以及移除不可用的豆包、商汤小浣熊扩展渠道：

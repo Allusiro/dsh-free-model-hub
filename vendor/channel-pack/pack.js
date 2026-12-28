@@ -40199,6 +40199,9 @@ var QUOTA_EXCEEDED_MARKERS = ["4008", '"code":4008', "quota", "exceeded the quot
 function classifyTraeError(status, body) {
   const lower = body.toLowerCase();
   if (status < 500 && (status === 413 || traeEmbeddedClientStatus(body) === 413)) return "body-too-large";
+  // 2026-12-26 起 Trae CN 对部分/全部非官方客户端返回 403/4011 `access_rejected [U002]`，
+  // 账号本身有效且积分充足；这不是额度用完，单独归类避免误导。
+  if (body.includes("access_rejected") || lower.includes("access_rejected")) return "app-rejected";
   for (const marker of PLAN_LIMIT_MARKERS) {
     if (body.includes(marker)) {
       return "hard-plan";
@@ -40223,7 +40226,7 @@ function classifyTraeError(status, body) {
   return "none";
 }
 function shouldRotateTraeAccount(kind) {
-  return kind !== "none" && kind !== "hard-plan" && kind !== "body-too-large";
+  return kind !== "none" && kind !== "hard-plan" && kind !== "body-too-large" && kind !== "app-rejected";
 }
 function recordsTraeRateLimit(kind) {
   return kind === "identity" || kind === "soft-rate" || kind === "not-found" || kind === "quota-exceeded";
@@ -40482,10 +40485,34 @@ function httpErrorCode3(status) {
   if (status >= 500) return "SERVER";
   return `HTTP_${status}`;
 }
+function traeResponseErrorCode(status, body) {
+  const kind = classifyTraeError(status, body);
+  if (kind === "app-rejected") return "PERMISSION_DENIED";
+  if (kind === "quota-exceeded" || kind === "identity") return "QUOTA_EXCEEDED";
+  if (kind === "hard-plan") return "PERMISSION_DENIED";
+  if (kind === "body-too-large") return "INVALID_REQUEST";
+  return httpErrorCode3(status);
+}
+function traeResponseErrorMessage(status, body) {
+  const kind = classifyTraeError(status, body);
+  const detail = errorDetail3(body);
+  if (kind === "app-rejected") {
+    return `trae: TRAE 上游拒绝了来自第三方客户端的请求（${detail}）——账号绑定有效且积分未用完，这是 TRAE 对非官方接入的限制，请改用其他渠道模型`;
+  }
+  if (kind === "identity") {
+    return `trae: 今日 AI 问答次数已达上限（${detail}）——账号绑定有效，请明天再试或更换 TRAE 账号`;
+  }
+  if (kind === "quota-exceeded") return `trae: 积分不足（${detail}）`;
+  if (kind === "hard-plan") return `trae: 当前套餐不含该模型（${detail}）`;
+  return `trae: ${detail}`;
+}
 function traeStreamErrorMessage(code, message, model) {
   const base = `trae: ${message} (code=${code})`;
+  if (/access_rejected/i.test(message)) return `trae: TRAE 上游拒绝了来自第三方客户端的请求（${message}，code=${code}）——账号绑定有效且积分未用完，这是 TRAE 对非官方接入的限制，请改用其他渠道模型`;
+  if (code === 4011) return `trae: 今日 AI 问答次数已达上限（${message}）——账号绑定有效，请明天再试或更换 TRAE 账号`;
+  if (code === 4008) return `trae: 积分不足（${message}）`;
   if (code !== 4001) return base;
-  return `${base} \u2014\u2014 \u6A21\u578B\u300C${model}\u300D\u4E0D\u88AB\u4E0A\u6E38\u63A5\u53D7\uFF1A\u5B83\u901A\u5E38\u662F\u300C\u4EC5\u53EF\u89C1\u4F46\u4E0D\u53EF\u8C03\u7528\u300D\u7684\u81EA\u5B9A\u4E49\u6A21\u578B\uFF08\u9700\u5148\u5728 TRAE IDE \u5185\u81EA\u884C\u914D\u7F6E\u4F9B\u5E94\u5546\uFF09\uFF0C\u8BF7\u6539\u7528\u6A21\u578B\u5217\u8868\u4E2D\u7684\u5176\u5B83\u6A21\u578B`;
+  return `${base} ——模型「${model}」不被上游接受：它通常是「仅可见但不可调用」的自定义模型（需先在 TRAE IDE 内自行配置供应商），请改用模型列表中的其它模型`;
 }
 function isTransportError3(error) {
   if (!(error instanceof Error)) return false;
@@ -40871,7 +40898,9 @@ var TraeAdapter = class extends LlmAdapter3 {
     };
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger);
     let response = await this.send(credential, body, options);
-    if (!response.ok && (response.status === 401 || response.status === 403)) {
+    // 只有 401 才代表登录态失效；403 可能是「今日额度用完（code=4011）」等业务拒绝，
+    // 此时刷新 token 没有任何作用，反而会转动 refresh_token 让 TRAE IDE 掉线。
+    if (!response.ok && response.status === 401) {
       discardResponseBody(response);
       await this.options.refresh(void 0, "auth");
       const refreshed = await this.options.resolveCredential(options.model);
@@ -40919,8 +40948,8 @@ var TraeAdapter = class extends LlmAdapter3 {
           if (!shouldRotateTraeAccount(lastKind)) break;
         }
         throw new LlmError8(
-          `trae: \u6A21\u578B ${options.model} \u6240\u6709\u8D26\u53F7\u5747\u4E0D\u53EF\u7528\uFF08${errorDetail3(errorText)}\uFF09`,
-          lastKind === "quota-exceeded" ? "QUOTA_EXCEEDED" : httpErrorCode3(lastStatus),
+          lastKind === "identity" ? `trae: 模型 ${options.model} 所有账号的今日免费对话额度已用完（${errorDetail3(errorText)}）——账号绑定有效，请明天再试或更换 TRAE 账号` : `trae: \u6A21\u578B ${options.model} \u6240\u6709\u8D26\u53F7\u5747\u4E0D\u53EF\u7528\uFF08${errorDetail3(errorText)}\uFF09`,
+          traeResponseErrorCode(lastStatus, errorText),
           { status: lastStatus }
         );
       }
@@ -40930,7 +40959,7 @@ var TraeAdapter = class extends LlmAdapter3 {
       if (lastKind === "hard-plan") {
         throw new LlmError8(`trae: \u5F53\u524D\u5957\u9910\u4E0D\u542B\u8BE5\u6A21\u578B\uFF08${errorDetail3(errorText)}\uFF09`, "PERMISSION_DENIED", { status: lastStatus });
       }
-      throw new LlmError8(`trae: ${errorDetail3(errorText)}`, httpErrorCode3(lastStatus), { status: lastStatus });
+      throw new LlmError8(traeResponseErrorMessage(lastStatus, errorText), traeResponseErrorCode(lastStatus, errorText), { status: lastStatus });
     }
     const triedStreamAccounts = /* @__PURE__ */ new Set();
     if (currentAccountId.length > 0) triedStreamAccounts.add(currentAccountId);
@@ -40971,7 +41000,7 @@ var TraeAdapter = class extends LlmAdapter3 {
             const kind = classifyTraeError(response.status, text);
             noteKind(kind);
             if (!shouldRotateTraeAccount(kind)) {
-              throw new LlmError8(`trae: ${errorDetail3(text)}`, httpErrorCode3(response.status), { status: response.status });
+              throw new LlmError8(traeResponseErrorMessage(response.status, text), traeResponseErrorCode(response.status, text), { status: response.status });
             }
             continue;
           }
@@ -40984,7 +41013,7 @@ var TraeAdapter = class extends LlmAdapter3 {
         response = await this.send(credential, body, options);
         if (!response.ok) {
           const text = await response.text().catch(() => "");
-          throw new LlmError8(`trae: ${errorDetail3(text)}`, httpErrorCode3(response.status), { status: response.status });
+          throw new LlmError8(traeResponseErrorMessage(response.status, text), traeResponseErrorCode(response.status, text), { status: response.status });
         }
       }
     }
@@ -41232,12 +41261,12 @@ var TraeAdapter = class extends LlmAdapter3 {
                   if (ev.errorCode !== void 0 && ev.errorMessage !== void 0) {
                     const message = traeStreamErrorMessage(ev.errorCode, ev.errorMessage, options.model);
                     const embeddedStatus = traeEmbeddedClientStatus(ev.errorMessage);
-                    if (embeddedStatus === void 0 && isRotatableStreamError(ev.errorCode) && !gotAnyContent) {
+                    if (embeddedStatus === void 0 && isRotatableStreamError(ev.errorCode) && !gotAnyContent && !/access_rejected/i.test(ev.errorMessage)) {
                       throw new TraeRotatableStreamError(message, ev.errorCode === 4008 ? "quota-exceeded" : "identity");
                     }
                     throw new LlmError8(
                       message,
-                      embeddedStatus !== void 0 ? "INVALID_REQUEST" : ev.errorCode === 1005 ? "PERMISSION_DENIED" : ev.errorCode === 4008 ? "QUOTA_EXCEEDED" : "SERVER",
+                      embeddedStatus !== void 0 ? "INVALID_REQUEST" : ev.errorCode === 1005 || /access_rejected/i.test(ev.errorMessage) ? "PERMISSION_DENIED" : ev.errorCode === 4008 || ev.errorCode === 4011 ? "QUOTA_EXCEEDED" : "SERVER",
                       embeddedStatus === void 0 ? void 0 : { status: embeddedStatus }
                     );
                   }
