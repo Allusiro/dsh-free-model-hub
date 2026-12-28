@@ -1,0 +1,191 @@
+# 更新日志
+
+本文件记录面向使用者的主要变更；每版的完整实现、调试与实测记录见 `docs/HANDOFF.md`。
+
+## 0.6.1 (2026-12-28)
+
+重做免费线路，解决「免费线路全坏 / 没有 上游客户端 的 DeepSeek V4.1 Flash」问题：
+
+- **根因排查**：
+  - OVHcloud 匿名 API 对单次请求提示词上限只有 **1000 字符**；DSH 任意真实对话都带完整系统提示词 + 工具定义（实测 2439 字符以上），请求必然返回 `HTTP 400 prompt exceeds maximum length of 1000 characters`。已从线路列表、模型目录、`auto` 链与设置迁移中彻底删除 OVH。
+  - Free.ai 免密额度会耗尽并返回 `Daily limit reached`；旧实现把它放在 `auto` 首位且只冷却 60 秒，用户连续对话时首条失败观感像「全坏」。
+  - 上游客户端 能用的 `DeepSeek V4.1 Flash` 免费线路实际是 **OpenCode 匿名免费池**，但需要实现 的 v2 客户端指纹（官方系统提示词 + 官方工具集 + 规范 session 头 + 工具名映射）；旧版只发裸请求长期 429，因此 0.3.5 被移除。
+- **新增 OpenCode 免费车道（`opencode/`）**：移植 `reference-impl` 2.9.0 的 `src/client-core.js`（MIT，原样放在 `vendor/opencode-client/client-core.js`）与本项目 `src/opencode-lane.js`，请求上游 `https://opencode.ai/inference/openai/v1/chat/completions`；动态抓取 `/inference/v1/models` 并只暴露免费模型（10 个，含 `deepseek-v4.1-flash-free` / `glm-5.3-flash-free` / `big-pickle` 等）；带工具名重命名与响应还原（流式/非流式），支持 DSH 工具调用。不包含 上游客户端 的 EAC 密封凭据或任何 上游客户端 账号密钥。
+- **调整 `auto` 降级顺序**：`Kilo → OpenCode 免费 → Free.ai → Pollinations`；Kilo 作为当前最稳定主线路；OpenCode 额度用尽（429）时自动继续降级；Free.ai `Daily limit reached` 冷却 30 分钟；其余 429/401/402/403 冷却最长 30 分钟。
+- **设置迁移**：`LANES_REV` 升级到 `3`；`lanesRev < 3` 的旧设置一次性迁移为 `opencode/kilo/freeai/pollinations` 默认开启并丢弃 `ovh`，写入 `lanesRev: 3` 后保留用户在面板里的开关选择；前端线路页文案/自动降级顺序同步更新。
+- **修复自测隔离**：`scripts/selftest.mjs` 默认目录 `%TEMP%\fmh-selftest-home` 每轮开跑前清空，避免上一轮 providers / 扩展渠道凭据残留导致后续断言误报；UI 冒烟断言同步到 `v0.6.1` 与新线路。
+- **验证**：隔离自测确定性 **134/134** 通过；live 探针 **11/12** 有输出（OpenCode 当前出口 IP 返回与上游同源 `429 FreeUsageLimitError`，`auto` 正常降级到 Kilo 输出 `OK`）；UI fake-React 冒烟 **251/251** 通过；版本号三处同步到 0.6.1。
+
+## 0.5.1 (2026-12-26)
+
+全面检查 0.5.0 的 bug 与边界问题并修复（不改变功能范围，只提升正确性与稳定性）：
+
+- **修复本地网关 / BYOK 丢掉工具定义**：OpenAI 兼容客户端经本地网关传 `tools`（`{type:'function', function:{...}}`）时，旧实现只识别 DSH 扁平的 ToolSchema，导致工具被静默丢弃；现在两种格式都保留（`src/forward.js#toOpenAiTools`）。
+- **修复上游空响应显示「已完成」但无内容**：流式 `/ auto` 单线路、非流式、共享账号渠道与 7 个扩展渠道在上游返回 200 但没有任何文本/思考/工具调用时，改为给出明确的「上游返回空响应 / 上游静默结束」错误（流式给出 error 帧），不再返回空成功；自动降级链仍会在无输出时继续尝试下一候选。
+- **修复请求体为 JSON `null` 时请求挂起**：管理 API 与本地网关的请求体读取改用专用哨兵，不再把合法 `null` 当成「已响应」；非法 JSON、非对象请求体统一返回 400 `ok:false`。
+- **修复跨天首条请求统计丢失 / 日统计缺 reasoningTokens**：`recordUsage` 先重置 `today` 再累加，并补齐 `days[].reasoningTokens`；`statsView` 对旧/缺字段 `stats.json` 做兜底。
+- **修复省 Token 在 `auto` 重试时重复压缩同一份消息**：每次路由尝试从原始消息的独立副本出发，不再原地改写共享的 `messages` 或累计膨胀统计。
+- **修复网关流式细节**：`finish_reason` 在产生工具调用时返回 `tool_calls`；移除自建 8KB 缓冲（此前会让流式响应看起来卡住且可能丢尾包）；客户端中途断开改为监听响应 `close`（不再误用 Node 24 中请求体读完即触发的 `req.close`）。
+- **修复旧 `settings.json` 与内存设置结构不一致**：`loadSettings` 在合并补全/迁移改变结构时自动落盘 `tokenSaver` / `localOptimize` / `accounts` 默认值（已完整的最新文件不会重复写盘）。
+- **其他**：`localhost` 可作为回环网关地址（设置层允许但启动层此前拒绝）；扩展渠道本地应答先于凭据解析（缺凭据时也能回答五类本地请求）；省 Token 页面快速连点保存加同步锁；SSE 解码结束时冲刷 UTF-8 残留字节。
+- **验证**：隔离自测确定性 **133/133** 通过（新增 13 项回归断言：工具双格式、JSON null / 非法 JSON / 数组请求体 400、跨天统计与 reasoningTokens、设置默认值回填、localhost 回环、空上游响应转错误、流式 `finish_reason=tool_calls`），live 探针 **11/12** 有输出（OVHcloud 本轮瞬时为空，非单元失败）；UI 冒烟 **251/251** 通过。三处版本号同步到 0.5.1。
+
+## 0.5.0 (2026-12-26)
+
+完整内置 2.9.0的「省 Token」功能（外观与功能对齐），在设置页新增 **省 Token** 标签页：
+
+- **总开关「启用 Token 压缩」**：关闭后所有压缩与提示词注入立即停止，请求按原样发出，下面的设置保留；页面头部显示「已启用 / 已停用」状态胶囊。
+- **节省统计**：按字节统计本机实际发生的压缩——压缩前 / 压缩后 / 节省字节 / 压缩块数 / 统计调用 / 提示词注入次数，带节省比例进度条与统计口径说明；统计持久化在 `stats.json` 的 `savings` 字段，只写本机。
+- **提示词压缩**：Caveman（轻 / 全 / 极 / 文言·轻 / 文言 / 文言·极）与 Ponytail（轻 / 全 / 极）两族分段档位选择器，默认关闭；通过系统提示中的 `<!-- fmh-token-saver -->` 注入写作指令，重复应用不重复注入。
+- **RTK 工具输出压缩**：对超大工具输出（git diff / status / log、grep、find、ls / tree、构建日志、带行号文件转储、重复日志行）在本机重编码为更小文本；报错结果原样保留、小体积不碰、只在新文本更小且非空时替换。实现来自 第三方组件（含 RTK，Apache-2.0，归属见 `vendor/opencode-client/NOTICE.md`）。
+- **五类本地应答**：额度探测、命令前缀、会话标题、建议模式、文件路径提取——这五类请求直接在本机返回固定/解析结果，不消耗上游额度、不发出上游请求；总开关与 5 个子开关均可单独启停。
+- **覆盖全部调用路径**：免费线路 / `auto` / 自定义 BYOK（进程内 adapter 与本地 18999 网关）、7 个扩展账号渠道、DSH 原生共享账号渠道（消息克隆后压缩/注入，不改调用方原始请求）。新增管理 API `GET/POST /api/free-model-hub/token-saver` 与 `GET/POST /api/free-model-hub/local-optimize`（非法档位返回 400）。
+- **验证**：隔离自测确定性 **120/120** 通过（新增 11 项省 Token 断言）+ live 探针 **12/12** 有输出；UI 冒烟 **251/251** 通过（新增 23 项省 Token 页面断言，含外观文案、统计数值、8 个开关、7/4 档位选择器、保存 POST 与本地应答开关）；三处版本号同步到 0.5.0。其余功能与 0.4.5 一致。
+
+## 0.4.5 (2026-12-26)
+
+在 FreeModel Hub 设置页面底部增加常驻「反馈」入口：
+
+- 所有标签页底部都会显示「遇到问题或有建议？反馈邮箱：592926391@qq.com」，邮箱为可点击链接，点击后调用系统默认邮件客户端（`mailto:592926391@qq.com`，主题预填「FreeModel Hub 反馈」）打开通用邮箱写邮件。
+- 新增 3 条 UI 冒烟断言（反馈链接唯一渲染、`mailto` 地址与主题正确、邮箱文案可见），UI 冒烟 **228/228** 通过；其余功能与 0.4.4 一致。
+- 版本号同步到 0.4.5（`package.json`、`src/settings.js`、`client.js` 两处）。
+
+## 0.4.4 (2026-12-26)
+
+修复魔搭 ModelScope「发送后几秒显示已完成、但没有输出也没有思考」，并把扩展账号渠道改成和 TRAE (字节) 一样的独立渠道：
+
+- 修复魔搭流式响应被丢掉的问题：ModelScope 的 SSE chunk 同时带有 `delta`（真正的推理/回答增量）和一个空的占位 `message` 字段，旧解析优先读空 `message`，导致所有文字和思考内容被跳过、只剩结束信号。现在只要存在 `delta` 就优先按增量解析，非流式完整 `message` 仍正常处理。真实魔搭账号实测 `deepseek-ai/DeepSeek-V4.1-Flash-1214` 已返回思考内容 + `OK`。
+- 7 个扩展渠道（魔搭 ModelScope、Cloudflare Workers AI、秒悟 Meoo、WorkBuddy、WPS 灵犀、商汤小浣熊、豆包）现在各自注册为独立的 DSH provider，例如模型选择器里会单独列出 **魔搭 ModelScope (阿里)**、**秒悟 Meoo (阿里)**、**Cloudflare Workers AI (Cloudflare)**、**WorkBuddy (腾讯)**、**WPS 灵犀 (金山办公)**、**商汤小浣熊 (商汤)**、**豆包 (字节)**，每个渠道下只列自己的模型，模型名不再带 `平台名 · ` 前缀，也不再平铺在 `FreeModel Hub` 下。
+- `FreeModel Hub` provider 本身只保留免费线路 / `auto` / 自定义 BYOK 模型；扩展渠道模型增删后，`llm/models-updated` 会按各自 provider 分别通知 DSH，登录、启停、移除账号后对应渠道的模型目录会自动刷新。
+- 验证：隔离自测确定性 **109/109** 通过（新增魔搭 `delta` + 空 `message` 回归断言、7 个独立 provider 注册与模型清单断言、独立适配器流式输出思考 + 回答断言、逐 provider 刷新事件断言；live 探针受上游配额波动本轮 9/12 有输出，不是单元失败）；UI 冒烟 **225/225** 通过；真实魔搭账号流式验证返回思考内容 + 文本。
+- 版本号同步到 0.4.4（`package.json`、`src/settings.js`、`client.js` 两处）；其余功能与 0.4.3 一致。
+
+## 0.4.3 (2026-12-26)
+
+修复秒悟 Meoo 与魔搭 ModelScope 扩展账号渠道「列表里有模型但实际调用报错」：
+
+- 秒悟 Meoo 模型目录改为以当前账号/项目网关 `GET /meoo-ai/compatible-mode/v1/models` 实际返回的可调用模型为权威（当前为 5 个：`qwen3.8-flash`、`qwen4-max`、`qwen3.8-max`、`deepseek-v4.1-flash-1017`、`deepseek-v4-pro-0813`）；官网富目录只用于给这 5 个模型补充展示名、上下文窗口、价格徽标等元数据，不再把平台全量模型（`bigmodel/glm-5.3`、`moonshot/kimi-*`、`MiniMax/*` 等当前套餐未开通的 6 个）暴露给 DSH 和网关，避免调用返回 HTTP 400「当前仅支持配置模型…」。
+- 已有安装升级后自动迁移扩展状态版本（`extended-accounts.json` v1 → v2），清空旧的 Meoo 目录缓存并在启动时强制重新从网关拉取，旧缓存里的不支持模型会自动从模型选择器、`/v1/models` 与网关路由中消失。
+- 所有扩展渠道的流式请求增加「首字节前瞬时错误自动重试」：上游在尚未输出任何内容时返回 429/408/425/5xx，或报 `Throttling.ServiceOverloaded`、`rate limit`、`overloaded`、上游超时/连接失败时，最多自动尝试 3 次（优先按上游 `Retry-After` 等待，否则 1 秒、2 秒递增，期间响应取消会立即停止）；已经输出内容后不重放，避免重复回答。重试用尽会返回带「已自动重试 2 次仍失败」的清晰中文提示。魔搭 ModelScope 偶发 429 过载现在会自动重试，而不是直接报错。
+- 如果秒悟 Meoo 仍返回「当前仅支持配置模型 / MODEL_NOT_SUPPORTED」，会自动在后台刷新该渠道模型目录并提示重新选择当前可用模型，不再只抛原始英文错误码。
+- 验证：隔离自测确定性 **106/106** 通过（新增 Meoo 网关权威目录过滤 + 富目录元数据合并断言、ModelScope 429 自动重试成功断言；live 探针 **12/12** 全部有输出）；UI 冒烟 **225/225** 通过；本机真实账号同步后 Meoo 目录从 11 个降为 5 个，网关 `/v1/models` 从 174 条降为 168 条，宿主诊断 `hostModels=168`、`resolvedErrors=[]`。
+- 版本号同步到 0.4.3（`package.json`、`src/settings.js`、`client.js` 两处）；其余功能与 0.4.2 一致。
+
+## 0.4.2 (2026-12-26)
+
+修复「登录了扩展渠道但在 DSH 模型选择器里找不到秒悟 Meoo / 魔搭 ModelScope 模型」：
+
+- 根因排查（真实宿主实测）：DSH 宿主 `ctx.llm.listModels('free-model-hub')` 实际已返回全部 174 个模型（51 免费/BYOK + 4 `account/minimax/*` + 108 `account/modelscope/*` + 11 `account/meoo/*`），逐个 `resolveModelInfo` 也全部通过；`llm/models-updated('free-model-hub')` 事件也确实能触发 DSH 客户端重新拉取目录。问题是 DSH 模型选择器把同一 provider 下的模型**平铺展示、只显示模型 `name`**：扩展渠道模型名此前只有原始的 `Qwen3.8-Flash`、`Qwen/Qwen3-...`，没有平台名，按「秒悟 / Meoo / 魔搭 / ModelScope」搜索或扫一眼列表都认不出属于哪个渠道，看起来像“没出现”。
+- 修复：所有账号渠道模型（10 个共享渠道 + 7 个扩展渠道）的 DSH 展示名统一加平台前缀，例如 `秒悟 Meoo · Qwen3.8-Flash`、`魔搭 ModelScope · Qwen3-235B-A22B-Instruct`、`MiniMax Code · ...`；模型 `description` 也写入完整平台名，DSH 选择器可直接按中英文平台名搜索。模型 ID（`account/<provider>/<model>`）与网关/对话路由保持完全不变。
+- 刷新链路加固：`accounts.js` 的 `scheduleRefresh()` 若触发时已有目录刷新正在进行，会等它结束后再核对一次扩展渠道清单并发布；只要模型增删就一定会发出 `llm/models-updated('free-model-hub')`，不会再因刷新竞争漏通知。
+- 新增诊断接口 `GET /v1/diagnostics/catalog`（需网关 API Key，只返回计数/错误文本，不含密钥或账号数据）：可查看宿主 `listModels`/`resolveModelInfo` 结果、模型事件监听数与事件发送错误，便于以后排查 DSH 模型目录问题。
+- 验证：隔离自测确定性 **104/104** 通过（新增平台前缀展示名断言；live 探针本轮 **12/12** 全部有输出）；UI 冒烟 **225/225** 通过。真实宿主诊断：`hostModels=174`、`resolvedErrors=[]`、`emitError=null`，发事件后客户端立刻重新拉取目录（`listModelsCalls`/`resolveCalls` 相应增加）。
+- 版本号同步到 0.4.2（`package.json`、`src/settings.js`、`client.js` 两处）；其余功能与 0.4.1 一致。
+
+## 0.4.1 (2026-12-26)
+
+修复扩展渠道登录后模型不进入 DSH 模型选择器：
+
+- 根因：DSH 会按 provider 缓存模型目录，只有收到 `llm/models-updated(provider)` 事件才会让模型选择器重新拉取 `listModels()`；0.4.0 在扩展渠道登录/保存凭据、启停或移除后只刷新了插件内部目录和本地网关，没有向宿主发送该事件，所以模型只出现在面板与 `/v1/models`，不在 DSH 可选模型里。
+- 修复：`accounts.js` 在账号渠道 / 扩展渠道模型目录签名变化时触发 `onModelsUpdated`，`index.js` 以 `ctx.emit('llm/models-updated', 'free-model-hub')` 通知宿主；登录、保存 API Key、账号移除、渠道启停、刷新目录后 DSH 选择器会自动更新，无需重开页面或重载插件。
+- 自测新增 3 项确定性断言：DSH `adapter.listModels` 登录后返回扩展模型、登录后发出 `llm/models-updated(free-model-hub)`、停用扩展渠道后再次发出事件；确定性 **101/101** 通过。真实 ModelScope 账号目录（108 个模型）已在本机同步到网关 `/v1/models`；上游模型受魔粒额度/限流与模型可用性影响（例如部分模型返回无 provider 支持或 429），以官方实时状态为准。
+- 版本号同步到 0.4.1（`package.json`、`src/settings.js`、`client.js` 两处）；其余功能与 0.4.0 一致。
+
+## 0.4.0 (2026-12-26)
+
+新增「每日签到 / 免费 API」扩展渠道（按 `https://aishenqi.net/free-tokens/#daily` 逐条核实活动仍有效且能接入 DSH）：
+
+- 7 个扩展渠道独立于宿主 `connection` 服务与 channel-pack 运行，装上本插件即可使用：**魔搭 ModelScope**（访问令牌；每日登录 200 魔粒，过滤非对话模型）、**Cloudflare Workers AI**（Account ID + API Token；每天 10,000 Neurons 自动重置，自动过滤付费前沿模型与非对话模型）、**秒悟 Meoo**（浏览器 OAuth 或 `meoo_ak_` API Key；每日首次登录积分，可检查到账）、**WorkBuddy**（自动读取本机客户端登录态或浏览器登录；每日签到 + 本地 shim 调用模型）、**WPS 灵犀**（浏览器登录；每日签到 100 智点 + 本地 shim 调用模型）、**商汤小浣熊**（浏览器登录；每日 300 积分，官网手动验证领取，插件查余额与调用模型）、**豆包**（浏览器扫码登录；豆包网页登录态经本地 shim 调用模型，电脑版每日签到 200 额度需到客户端）；未加入腾讯 ima、fal FLUX、Qoder Qoduck（活动已结束）、Qoder CN（免费体验用户不可领）及已有渠道的重复项。
+- 面板「账号渠道」页新增独立「每日签到 / 免费 API 渠道」区块：7 个官方平台图标（内嵌，不联网）、渠道卡片（连接状态、账号/模型数、余额、开关、登录盒 / API Key 表单、检查到账 / 一键签到、官网入口、刷新、账号与模型详情）、账号行（余额、当前账号、设为当前、移除、错误信息）、模型列表（上下文/计费方式徽标与排序）；页头「一键签到」合并共享渠道与扩展渠道；搜索与状态筛选同时过滤扩展渠道。
+- 新增 10 个管理 API：`GET /extended/state`、`POST /extended/{refresh,credentials,login/start,login/poll,checkin,checkin-all,account/remove,account/setActive,provider}`；扩展模型沿用 `account/<provider>/<model>` 命名（支持 `Qwen/Qwen3-...`、`@cf/meta/...` 这类含 `/` 的上游模型名），进入目录、DSH 模型选择器与本地网关 `/v1/models`、`/v1/chat/completions`（非流式 + 流式）。上下文窗口统一至少 131072，避免 DSH `compaction-basic` 报错。
+- 扩展渠道数据保存在 `%USERPROFILE%\.dsh\free-model-hub\extended-accounts.json`（含凭据，不写入 channel-pack 状态）；豆包 cookie 由 `doubao-auth` 管理；登录浏览器优先通过 `resolveBrowser()` 解析 Windows / macOS 的 Chrome / Edge；并加入 `vendor/model-gateway/NOTICE.md` 与 MIT 归属（`dsh-connect-model-gateway` 0.16.1，作者 JackLeo，仅修改小浣熊渠道 id 为 `xiaohuanxiong` 与浏览器路径解析）。
+- 已知边界：一键签到只覆盖可自动调用的扩展渠道（Meoo 为检查到账，WorkBuddy / 灵犀可自动领；ModelScope / Cloudflare / 小浣熊 / 豆包为手动或自动重置）；扩展渠道暂未纳入旧版「每日自动签到」定时器；新渠道真实账号的登录 / 余额 / 签到 / 对话尚未用真实凭据做 live 验证（需用户提供 ModelScope Token / Cloudflare Account ID + Token，或在设置页点击登录完成扫码/授权后验证）。
+- 版本号同步到 0.4.0（`package.json`、`src/settings.js`、`client.js` 两处）；隔离自测确定性 **98/98** 通过（新增 15 项扩展渠道确定性用例）+ live 探针 **11/12** 有输出（exit 0）；UI 冒烟 **225 项**全部通过。
+
+## 0.3.7 (2026-12-26)
+
+账号渠道模型倍率显示，让你在面板里一眼看出哪个模型贵、哪个便宜：
+
+- channel-pack 3.1.2 会把渠道官方目录的计费倍率拼在模型展示名里（`模型 · x0.8`、`模型 · x2→x0.8`、`模型 · x0.3→免费`、`模型 · 快照 x0.8（日期，仅供参考）`、`模型 · 免费`），此前面板只把整串名字原样显示，没有独立倍率标识、排序或价格说明。现在拆成干净的模型名 + 独立徽标：**「倍率 xN」**（≤ x0.5 绿色、≤ x1 蓝色、> x1 橙色提醒）、折扣 **「倍率 x原价→x现价」**、促销 **「倍率 x原价→免费」**、**「免费」**；悬停徽标可看官方倍率来源提示。
+- 模型分组内 **按倍率从低到高排序**（免费/低倍率在前，倍率未知排最后）；列表上方新增说明「模型列表按官方倍率从低到高排列（x1 为基准，xN 越小越便宜）；『倍率未知』表示该渠道未下发该模型的倍率」。
+- 提供 3.1.2 的 Qoder 静态快照说明：模型来源为静态目录快照时显示 `模型来源：静态目录快照（日期）。模型、倍率及免费状态可能已过期，仅供参考，不代表当前价格或实际扣费。`，Qoder/Qoder 中国版另显示 上游客户端 原文的「远端目录刷新暂不可用…请在 Qoder 官方客户端核对当前模型和价格。」；实时目录则显示官方实时目录时间戳；快照模型带 **「快照参考」** 徽标（Qoder 无 catalog 时按 上游客户端 回退日期 `qoder: 2026-09-21` / `qodercn: 2026-09-27`）。
+- 倍率来源严格限定为渠道官方目录（LobsterAI、Loomy、Raccoon、TRAE、Qoder、Cline 等由 channel-pack 适配器写入的倍率）。MiniMax Code、ZCode、Gemini 等官方目录未下发倍率的模型明确标 **「倍率未知」**，排在已知倍率之后；**不猜测、不补静态价格表**，实际扣费以各渠道官方为准。
+- 版本号同步到 0.3.7（`package.json`、`src/settings.js`、`client.js` 两处）；只改 `client.js` 前端模型区与版本号，后端 RPC / 网关行为不变。隔离自测 **83/83 + live 12/12**；UI 冒烟新增 11 项倍率断言，共 **182 项**全部通过。
+
+## 0.3.6 (2026-12-26)
+
+修复切换到本插件任意模型时 DSH 报 `context compaction failed ... leaving no pressure budget`：
+
+- 根因：免费线路 / `auto` / BYOK 暴露的 `contextWindow` 只有 32768，而 DSH `compaction-basic` 会预留 4096 completion tokens + 65536 headroom tokens，压力预算变成负数，导致 `auto`、`freeai/*`、`kilo/*`、`ovh/*`、`pollinations/*` 全部无法切换。
+- 修复：`FALLBACK_CONTEXT` 提升到 **131072**（给压缩压力预算留出约 61k），免费线路、`auto` 与 BYOK 的 `resolveModelInfo` / `visibleModelRows` / `/v1/models` 元数据同步生效；账号渠道无上游元数据时的回退 `ACCOUNT_FALLBACK_CONTEXT_WINDOW` 同步为 131072（有上游元数据时仍优先采用上游值）。
+- 版本号同步到 0.3.6（`package.json`、`src/settings.js`、`client.js` 两处）；隔离自测新增上下文压力预算回归断言，确定性 **83/83** + live 探针 **12/12** 通过，UI 冒烟 171 项全部通过。
+
+## 0.3.5 (2026-12-26)
+
+免费线路全面换成实测可用的线路：
+
+- 移除 **OpenCode**：本机出口 IP 对免费模型长期返回 `429 FreeUsageLimitError`，不再出现在线路页、模型目录与 `auto` 链中。
+- 新增 **Free.ai**（`freeai/`，`https://api.free.ai/v1`）：免密 OpenAI 兼容线，实测 14 个模型（`auto`、`qwen3-coder`、`qwen3-8b`、`mistral`、`deepseek-r1` 等），支持流式与工具调用，作为 `auto` 首选。
+- 新增 **OVHcloud AI Endpoints**（`ovh/`，`https://oai.endpoints.kepler.ai.cloud.ovh.net/v1`）：免密开源模型，列表自动过滤 embedding / 语音 / 图像 / 审核等非聊天模型，实测保留 16 个（`Qwen3.8-27B`、`Mistral-Small-3.2-24B-Instruct-2506`、`Meta-Llama-3_3-70B-Instruct`、`gpt-oss-120b/20b`、`DeepSeek-V4.1-Flash-1017`、`Qwen3.5-397B-A17B` 等）；每模型约 2 次/分钟/IP，429 会冷却线路。
+- **Kilo** 改为默认启用：仅暴露 listing 中 `isFree === true` 的 15 个免费模型（`kilo-auto/free`、`upstage/solar-mini-4-5-free`、`nvidia/nemotron-3.5-*` 等），约 100 次/小时/IP，支持流式与工具调用；并补充静态兜底列表与首选排序。
+- **Pollinations** 修复流式挂起：匿名上游 `stream:true` 会 30s+ 无首字节，改为上游统一 `stream:false`，下游由 `streamUpstreamChat` 的 JSON→SSE 兼容路径正常输出。
+- `auto` 降级顺序改为 **Free.ai → Kilo → OVHcloud → Pollinations**；`fetchLaneModels` 支持各线路首选模型排序与 15s 超时，列表失败保留静态兜底模型数；`forward.js` / `chat.js` 补齐上游字符串 `reasoning` 字段与 delta 兼容。
+- 设置新增 `lanesRev: 2` 一次性迁移：0.3.4 及更早的 `settings.json` 升级后自动把四条新线路设为默认开启（保留自定义 Base URL），写入 `lanesRev` 后用户后续在面板里的开关选择会被保留。
+- 版本号同步到 0.3.5（`package.json`、`src/settings.js`、`client.js` 两处）；隔离自测确定性 82/82 + live 11/12，UI 冒烟 171 项全部通过。
+
+## 0.3.4 (2026-12-26)
+
+「账号渠道」页显示已绑定账号的实时积分 / 余额，并新增一键签到：
+
+- 卡片积分汇总：打开页面即自动查询各渠道 `credits.balances`（90 秒兜底刷新、领积分后强制刷新），卡片显示「剩余积分 / 剩余 Token / 剩余余额（USD）」合计，Gemini 配额显示「剩余配额 已查询 N 个账号」；查询中为 `…`，无数据为 `—`，失败显示「余额查询失败：原因」+ 重试，部分账号失败显示「N 个账号未能查询余额…」。非配额渠道提供「显示完整余额 / 简短显示」切换（记住偏好）。
+- 账号行余额与今日签到：展开渠道后每个账号行显示实时余额徽标（积分 / Token 按 K/M 缩写或完整数字，Cline 用美元格式，配额按套餐百分比），支持签到状态的渠道（LobsterAI / TRAE / Cline / Loomy / MiniMax）显示「今日已领 N」；失败显示原因或「未返回余额数据」。
+- 一键签到：页头新增「一键签到」，对所有已登录且支持每日领取的渠道依次执行 `credits.claimAll`，汇总成功 / 今日已领 / 失败数量并展示结果，随后强制刷新余额与签到状态；渠道详情工具行新增「刷新余额」；各渠道「领取每日积分」完成后也会刷新该渠道余额。
+- 版本号同步到 0.3.4（`package.json`、`src/settings.js`、`client.js` 两处）。
+
+## 0.3.3 (2026-12-26)
+
+「账号渠道」页按 第三方组件 重做外观，补齐平台图片：
+
+- 平台 Logo：与 第三方组件 客户端同一套内嵌位图（不联网拉取）——Qoder、Qoder 中国版、Cline、Raccoon、ZCode 显示真实 Logo；其余平台与上游一致，回退为双字母渐变磁贴。
+- 渠道目录页：新增标题区（「账号渠道」+ 主题色渐变标题、说明、徽标胶囊：运行模式 / 已连接 x/y / 账号数）、搜索框（渠道、厂商或 ID）与连接状态筛选（全部 / 已连接 / 未连接 / 已关闭）、渠道计数行。
+- 渠道卡片按 上游客户端 卡片重做：平台主题色顶边与悬浮光晕、Logo 磁贴（悬浮轻微放大）、名称 / 归属厂商、呼吸状态点（已连接 / 已关闭 / 未连接 / 读取中）、渠道开关、一句说明、账号与模型计数；主操作（添加账号 / 账号·模型 / 领取每日积分）与渠道排序上移下移、次要工具（全部重置限流 / 重测全部 / TRAE 超长上下文 / Loomy 永久锁）分组排布；ZCode 站点选择改为分段控件。
+- 渠道详情：模型区新增「开启免费，关闭收费」一键开关（开启免费模型、关闭收费模型）。
+- 版本号同步到 0.3.3（`package.json`、`src/settings.js`、`client.js` 两处）。
+
+## 0.3.2 (2026-12-26)
+
+上架准备版（无功能行为变化，便于上传 GitHub 与 DSH 插件市场，让别人直接安装使用）：
+
+- `package.json`：移除 `private`；补充 `license: MIT`、`author`、`keywords`；新增 `peerDependencies`，按官方要求用显式预发布分支声明 `@deepseek-ai/cordis`、`@deepseek-ai/dsh-commands`、`@deepseek-ai/dsh-credentials`、`@deepseek-ai/dsh-llm`、`@deepseek-ai/schemastery`。
+- 新增 `LICENSE`（MIT；`vendor/channel-pack` 另见其 `LICENSE` 与 `NOTICE.md`）与 `CHANGELOG.md`，两文件随之打进安装包。
+- 新增 `scripts/market-index.mjs`：生成并校验 DSH「发现」索引（format 1，git / npm 源）与 dsh-market（awesome-dsh-plugin）收录条目；本机有 DSH 时直接调用其官方校验器 `parseMarketIndex` 验证。
+- 新增 `RELEASING.md`（GitHub / GitHub Release / dsh-market / DSH 官方发现索引 发布步骤）与 `.github/workflows/release.yml`（推送 `v*` 标签时自动打包并在 GitHub Release 上传 tgz 附件）。
+- `locale/en.json`、`locale/zh.json` 的插件描述补充 10 个账号渠道、管理控制台与内置网关说明。
+- 版本号同步到 0.3.2（`package.json`、`src/settings.js`、`client.js` 两处）。
+
+## 0.3.1 (2026-12-26)
+
+修复：
+
+- 真实 DSH 中「账号渠道」提示「未获取到宿主 connection 服务」，无法添加账号、无法登录/启停。原因是宿主渲染设置页插槽时不会在渲染 props 里提供插件 `ctx`；改为与 第三方组件 一致——注册插槽时把 `apply(ctx)` 的上下文显式传给面板，并从 `ctx.connection` / `ctx.get('connection')` 读取宿主 `connection` 服务。
+- 面板每 500ms 复查一次 `connection` 服务：服务晚到（登录/重连完成）或连接被替换后自动恢复并重新加载数据，无需重开设置页。
+- RPC 调用兼容宿主直接返回原始值、`{ok:true,value}` 与 `{ok:false,error}` 三种形态；超时（默认 60 秒）会提示「channel-pack 调用超时」。
+
+## 0.3.0 (2026-12-26)
+
+账号渠道面板补齐 第三方组件 的全部外围管理能力：
+
+- 渠道/账号 `↑/↓` 排序、重置限流、重测限流、全部重置、重测全部。
+- 模型：逐个禁用/恢复、按「免费模型 / 其它模型」分组全开全关、全部启用/关闭、恢复失效模型（单个/全部）。
+- 渠道特有：TRAE 超长上下文（maxContext）、Loomy 永久锁/新手奖励/短信验证码登录、Raccoon 新手奖励、Cline 订阅额度与请求记录。
+- 全局卡片：每日自动签到（含忽略提示与徽标偏好）、用量徽标、channel-pack 本机 OpenAI 网关开关与密钥、Token 用量账本（实时汇总 + 按模型 Top + 近 7 天日聚合）、账号备份导出/导入（明文 JSON，导入需确认）。
+
+## 0.2.0 (2026-12-25)
+
+- 新增「账号渠道」：接入 channel-pack 的 10 个平台账号渠道（LobsterAI、Qoder、Qoder CN、TRAE、Cline、Loomy、Raccoon、MiniMax Code、ZCode、Gemini），模型 ID 为 `account/<渠道>/<模型>`。
+- `shared` / `embedded` 双模式：宿主已有账号渠道（如 第三方组件）时共享，否则挂载内置的 `vendor/channel-pack`（`pack.js` 与 第三方组件 3.1.2 同源同字节）。
+- 账号登录轮询、账号列表/启停/测试/删除、模型列表、每日积分领取、账号渠道总开关。
+
+## 0.1.x
+
+- 初始版本：OpenCode / Pollinations / Kilo 免费线路聚合、BYOK（OpenAI 兼容）接入、本地 OpenAI 兼容网关（默认 `127.0.0.1:18999`）、用量统计、DSH 设置页中文控制台。

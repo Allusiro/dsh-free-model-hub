@@ -1,0 +1,61 @@
+name: Release
+
+# 推送形如 v0.4.3 的标签时（且必须等于 package.json 的 version）：
+#   1. 用 scripts/build.ps1 打包出 dist/dsh-free-model-hub-<version>.tgz
+#   2. 创建（或复用）GitHub Release，并把 tgz 作为附件上传
+# dsh-market 与 awesome-dsh-plugin 的 tarball 链接都指向这个附件：
+#   https://github.com/<owner>/<repo>/releases/download/v<version>/dsh-free-model-hub-<version>.tgz
+# 如果仓库不使用 Actions，也可以手动在 GitHub 网页建 Release 并上传 dist 下的 tgz。
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Build package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          ./scripts/build.ps1
+          $pkg = Get-Content package.json -Raw -Encoding UTF8 | ConvertFrom-Json
+          $tgz = "dist/dsh-free-model-hub-$($pkg.version).tgz"
+          if (-not (Test-Path $tgz)) { throw "build did not produce $tgz" }
+          $hash = (Get-FileHash -Algorithm SHA256 $tgz).Hash
+          "PACKAGE_VERSION=$($pkg.version)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PACKAGE_TGZ=$tgz" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          "PACKAGE_SHA256=$hash" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+          Write-Host "Built $tgz (SHA256 $hash)"
+
+      - name: Verify tag matches package.json
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $expected = "v$env:PACKAGE_VERSION"
+          if ("${{ github.ref_name }}" -ne $expected) { throw "tag ${{ github.ref_name }} != $expected (package.json version)" }
+
+      - name: Create GitHub Release and upload tgz
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = "v$env:PACKAGE_VERSION"
+          $exists = $true
+          gh release view $tag --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) { $exists = $false }
+          if (-not $exists) {
+            gh release create $tag --title "FreeModel Hub $tag" --notes-file CHANGELOG.md
+            if ($LASTEXITCODE -ne 0) { throw "gh release create failed" }
+          }
+          gh release upload $tag $env:PACKAGE_TGZ --clobber
+          if ($LASTEXITCODE -ne 0) { throw "gh release upload failed" }
+          Write-Host "Release $tag asset: $env:PACKAGE_TGZ (SHA256 $env:PACKAGE_SHA256)"

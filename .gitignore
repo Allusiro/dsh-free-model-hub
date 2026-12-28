@@ -1,0 +1,11 @@
+# Build/runtime junk
+node_modules/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Local research / scratch (not part of the plugin)
+research/
+
+# Keep dist/ (packaged tgz) tracked
