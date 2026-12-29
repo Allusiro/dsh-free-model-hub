@@ -248,6 +248,19 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     return acc
   }
 
+  /** 指定账号优先；未指定或指定账号已不可用时回退到当前首选账号。 */
+  function pickAccount(pid, accountId) {
+    if (pid === 'doubao') return activeAccount(pid)
+    const st = ensureProvider(pid)
+    if (accountId) {
+      const acc = st.accounts.find(a => a.id === accountId)
+      if (isUsableAccount(acc)) return acc
+      return null
+    }
+    const acc = activeAccount(pid)
+    return isUsableAccount(acc) ? acc : undefined
+  }
+
   async function activeCredential(pid) {
     const acc = activeAccount(pid)
     if (!acc) throw new Error(`${EXTENDED_PROVIDER_BY_ID[pid]?.name || pid} 还没有登录/配置凭据`)
@@ -315,6 +328,76 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
 
   // ── refresh ────────────────────────────────────────────────────────────────
   const inflight = new Map()
+  // 账号级临时冷却（按渠道 + 模型 + 账号）：某个账号限流/上游异常时切到下一个账号，
+  // 后续请求在冷却期内自动跳过它；冷却结束后仍会优先回到第一个账号。
+  const accountCooldowns = new Map()
+  const cooldownKey = (pid, model, accountId) => `${pid}\u0000${String(model || '')}\u0000${accountId}`
+
+  function cooldownFor(pid, model, accountId) {
+    const item = accountCooldowns.get(cooldownKey(pid, model, accountId))
+    if (!item) return null
+    if (Number(item.until) <= nowMs()) {
+      accountCooldowns.delete(cooldownKey(pid, model, accountId))
+      return null
+    }
+    return item
+  }
+
+  function anyCooldownFor(pid, accountId) {
+    const now = nowMs()
+    let found = null
+    for (const [key, item] of accountCooldowns) {
+      if (!key.startsWith(`${pid}\u0000`) || !key.endsWith(`\u0000${accountId}`)) continue
+      if (Number(item?.until) <= now) {
+        accountCooldowns.delete(key)
+        continue
+      }
+      if (!found || Number(item.until) > Number(found.until)) found = item
+    }
+    return found
+  }
+
+  function clearCooldown(pid, model, accountId) {
+    accountCooldowns.delete(cooldownKey(pid, model, accountId))
+  }
+
+  function markCooldown(pid, model, accountId, ms, reason) {
+    const duration = Math.max(1000, Math.min(Math.floor(Number(ms) || 0), 30 * 60 * 1000))
+    const until = nowMs() + duration
+    const key = cooldownKey(pid, model, accountId)
+    const prev = accountCooldowns.get(key)
+    if (!prev || Number(prev.until) < until) {
+      accountCooldowns.set(key, { until, reason: String(reason || '').slice(0, 160) })
+    }
+  }
+
+  function clearProviderCooldowns(pid) {
+    for (const key of [...accountCooldowns.keys()]) {
+      if (key.startsWith(`${pid}\u0000`)) accountCooldowns.delete(key)
+    }
+  }
+
+  function isUsableAccount(acc) {
+    return !!acc && acc.enabled !== false && acc.state !== 'expired' && acc.state !== 'signed-out' && !!acc.credential
+  }
+
+  /** 可用账号的调用顺序：当前首选账号优先，其余按登录顺序；冷却中的账号排到最后。 */
+  function orderedUsableAccounts(pid, model) {
+    const st = ensureProvider(pid)
+    const usable = st.accounts.filter(isUsableAccount)
+    if (usable.length === 0) return []
+    const active = usable.find(a => a.id === st.activeAccountId)
+    const ordered = active ? [active, ...usable.filter(a => a !== active)] : usable
+    const hot = []
+    const cold = []
+    for (const acc of ordered) {
+      const cd = cooldownFor(pid, model, acc.id)
+      if (cd) cold.push({ acc, until: Number(cd.until) || 0 })
+      else hot.push(acc)
+    }
+    cold.sort((a, b) => a.until - b.until)
+    return [...hot, ...cold.map(x => x.acc)]
+  }
 
   function addOrUpdateAccount(pid, account) {
     if (!account || !account.id) return
@@ -455,8 +538,8 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
       }
       if (!usable.some(a => a.id === st.activeAccountId)) st.activeAccountId = usable[0].id
 
-      // 余额：最多查前 4 个可用账号，避免账号多时刷新过慢。
-      for (const acc of usable.slice(0, 4)) {
+      // 余额：逐个查询全部可用账号，供卡片汇总「总积分」；每个账号仍各自保留独立余额。
+      for (const acc of usable) {
         if (typeof adapter.quota !== 'function') break
         try {
           const raw = await adapter.quota(acc.credential)
@@ -483,7 +566,6 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
           if (models.length > 0) {
             st.models = models
             st.modelsUpdatedAt = nowMs()
-            st.activeAccountId = acc.id
             listed = true
             break
           }
@@ -610,6 +692,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
   }
 
   function accountView(pid, acc, activeId) {
+    const cd = anyCooldownFor(pid, acc.id)
     return {
       id: acc.id,
       label: acc.nickname || acc.label || acc.id,
@@ -621,7 +704,43 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
       quota: sanitizeQuota(acc.quota),
       quotaError: acc.quotaError || '',
       lastProbeAt: acc.lastProbeAt || 0,
+      coolingDown: !!cd,
+      cooldownUntil: cd ? cd.until : 0,
+      cooldownReason: cd ? cd.reason : '',
     }
+  }
+
+  /** 把一个渠道下所有可用账号的余额合并为卡片「总积分」；单账号余额仍原样保留。 */
+  function aggregateQuota(accounts) {
+    const usable = (Array.isArray(accounts) ? accounts : []).filter(a => a && a.enabled !== false && a.state !== 'expired' && a.state !== 'signed-out')
+    const list = usable.map(a => a.quota).filter(q => q && typeof q === 'object')
+    if (list.length === 0) return null
+    if (list.length === 1) return { ...list[0] }
+    const num = (v) => {
+      if (typeof v === 'number' && Number.isFinite(v)) return v
+      if (typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v))) return Number(v)
+      return null
+    }
+    const round = (n) => Math.round(n * 100) / 100
+    const remaining = list.map(q => num(q.remaining)).filter(v => v !== null)
+    const totals = list.map(q => num(q.total)).filter(v => v !== null)
+    const expiring = list.map(q => num(q.expiringSoon)).filter(v => v !== null)
+    const percents = list.map(q => num(q.remainingPercent)).filter(v => v !== null)
+    const nearest = list.map(q => num(q.nearestExpiryMs)).filter(v => v !== null)
+    const fetched = list.map(q => num(q.fetchedAtMs)).filter(v => v !== null)
+    const out = {
+      accountCount: list.length,
+      note: `共 ${list.length} 个账号合计`,
+      fetchedAtMs: fetched.length ? Math.max(...fetched) : nowMs(),
+    }
+    if (remaining.length > 0) out.remaining = round(remaining.reduce((n, v) => n + v, 0))
+    if (totals.length > 0) out.total = round(totals.reduce((n, v) => n + v, 0))
+    if (expiring.length > 0) out.expiringSoon = round(expiring.reduce((n, v) => n + v, 0))
+    if (percents.length === list.length) out.remainingPercent = round(percents.reduce((n, v) => n + v, 0) / percents.length)
+    if (nearest.length > 0) out.nearestExpiryMs = Math.min(...nearest)
+    if (remaining.length > 0) out.exhausted = remaining.every(v => v <= 0)
+    else if (list.every(q => q.exhausted === true)) out.exhausted = true
+    return out
   }
 
   function providerView(meta) {
@@ -639,7 +758,6 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
       accounts = st.accounts.map(acc => accountView(pid, acc, activeId))
       if (!activeId && accounts.length > 0) activeId = accounts[0].id
     }
-    const activeAcc = accounts.find(a => a.active) || accounts[0] || null
     const usableCount = accounts.filter(a => a.enabled && a.state !== 'expired' && a.state !== 'signed-out').length
     let state = 'unconfigured'
     if (!st.enabled) state = 'disabled'
@@ -654,7 +772,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
       state,
       accounts,
       activeAccountId: activeId || '',
-      quota: activeAcc ? activeAcc.quota : (pid === 'doubao' ? sanitizeQuota(st.quota) : null),
+      quota: pid === 'doubao' ? sanitizeQuota(st.quota) : aggregateQuota(accounts),
       models: st.models,
       modelCount: st.models.length,
       modelsUpdatedAt: st.modelsUpdatedAt || 0,
@@ -721,7 +839,9 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
         ? (credential.apiKey ? '秒悟 API Key' : meta.name)
         : 'ModelScope API'
     addOrUpdateAccount(pid, { id: accountId, label, credential })
-    rawState().providers[pid].activeAccountId = accountId
+    // 新配置不抢占已有首选账号：它排在账号列表末尾，只有手动设为首选才会提前。
+    const stAfter = ensureProvider(pid)
+    if (!stAfter.activeAccountId) stAfter.activeAccountId = accountId
     persist()
     await refreshProvider(pid, { force: true })
     return stateView()
@@ -743,6 +863,9 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     }
     const st = ensureProvider(pid)
     st.accounts = st.accounts.filter(a => a.id !== accountId)
+    for (const key of [...accountCooldowns.keys()]) {
+      if (key.startsWith(`${pid}\u0000`) && key.endsWith(`\u0000${accountId}`)) accountCooldowns.delete(key)
+    }
     if (st.activeAccountId === accountId) st.activeAccountId = st.accounts[0]?.id || ''
     if (st.accounts.length === 0) {
       st.models = []
@@ -758,6 +881,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     const st = ensureProvider(pid)
     if (!st.accounts.some(a => a.id === accountId)) throw new Error('账号不存在')
     st.activeAccountId = accountId
+    clearProviderCooldowns(pid)
     persist()
     await refreshProvider(pid, { force: true })
     return stateView()
@@ -835,8 +959,11 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
       label: account.label || account.nickname || String(account.id),
       credential: account.credential,
     })
-    rawState().providers[pid].activeAccountId = String(account.id)
-    rawState().providers[pid].lastRefreshAt = 0
+    // 多账号时保留第一个账号作为首选，只有首个账号时才自动设为当前；
+    // 后续账号按登录顺序追加，主账号不可用时请求会自动切到下一个。
+    const stAfterLogin = ensureProvider(pid)
+    if (!stAfterLogin.activeAccountId) stAfterLogin.activeAccountId = String(account.id)
+    stAfterLogin.lastRefreshAt = 0
     persist()
     await refreshProvider(pid, { force: true })
     return {
@@ -935,7 +1062,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
   }
 
   // ── chat routing ───────────────────────────────────────────────────────────
-  async function resolveChatTarget(pid) {
+  async function resolveChatTarget(pid, accountId) {
     const meta = EXTENDED_PROVIDER_BY_ID[pid]
     if (!meta) throw new Error('未知扩展渠道：' + pid)
     const st = ensureProvider(pid)
@@ -946,6 +1073,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
       await ensureShims()
       if (!doubaoShim) throw new Error('豆包本机转发服务启动失败')
       return {
+        accountId: 'doubao-local',
         baseUrl: `${doubaoBase.replace(/\/+$/, '')}/v1`,
         apiKey: doubaoShim.token(),
         extraHeaders: {},
@@ -954,11 +1082,12 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     }
 
     if (pid === 'workbuddy') {
-      const acc = activeAccount(pid)
+      const acc = pickAccount(pid, accountId)
       if (!acc) throw new Error('WorkBuddy 还没有登录账号')
       await ensureShims()
       if (!workbuddyShim) throw new Error('WorkBuddy 本机转发服务启动失败')
       return {
+        accountId: acc.id,
         baseUrl: workbuddyShim.url,
         apiKey: workbuddyShim.token,
         extraHeaders: { 'x-mgw-account': acc.id },
@@ -967,11 +1096,12 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     }
 
     if (pid === 'lingxi') {
-      const acc = activeAccount(pid)
+      const acc = pickAccount(pid, accountId)
       if (!acc) throw new Error('WPS 灵犀还没有登录账号')
       await ensureShims()
       if (!lingxiShim) throw new Error('WPS 灵犀本机转发服务启动失败')
       return {
+        accountId: acc.id,
         baseUrl: `${lingxiShim.url.replace(/\/+$/, '')}/v1`,
         apiKey: lingxiShim.token,
         extraHeaders: { 'x-mgw-account': acc.id },
@@ -979,7 +1109,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
       }
     }
 
-    const acc = activeAccount(pid)
+    const acc = accountId ? pickAccount(pid, accountId) : activeAccount(pid)
     if (!acc) throw new Error(`${meta.name} 还没有登录/配置凭据`)
     const adapter = adapters[pid]
     let credential = acc.credential
@@ -1009,6 +1139,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     }
     if (!target || !target.baseUrl) throw new Error(`${meta.name} 未返回可用的推理地址`)
     return {
+      accountId: acc.id,
       baseUrl: String(target.baseUrl),
       apiKey: String(target.apiKey || ''),
       extraHeaders: target.extraHeaders || {},
@@ -1054,6 +1185,57 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     })
   }
 
+  /** 判断某个账号失败是否应自动切换下一个账号，以及冷却多久。 */
+  function classifyAccountFailure(error) {
+    const msg = errText(error)
+    const status = Number(error?.status)
+    const code = String(error?.code || '')
+    const retryAfter = Number(error?.retryAfterMs)
+    if (status === 401 || code === 'AUTH' || error?.kind === 'auth' || /invalid.?token|token.?expired|登录已过期|登录态已失效|未登录|鉴权失败|invalid_grant|unauthor/i.test(msg)) {
+      return { failover: true, retryable: false, cooldownMs: 0, markExpired: true, kind: 'auth' }
+    }
+    if (status === 403 || /forbidden|permission denied|access_rejected|无权限/i.test(msg)) {
+      return { failover: true, retryable: false, cooldownMs: 5 * 60 * 1000, markExpired: false, kind: 'forbidden' }
+    }
+    if (status === 429 || /Throttling|ServiceOverloaded|too many requests|rate.?limit|overloaded|频率|限流|请求过多|server busy|上游繁忙|负载过高|quota|额度|积分不足|余额不足|insufficient|points? exceeded/i.test(msg)) {
+      const ms = Number.isFinite(retryAfter) && retryAfter > 0
+        ? Math.min(Math.max(Math.floor(retryAfter), 2000), 30 * 60 * 1000)
+        : 5 * 60 * 1000
+      return { failover: true, retryable: true, cooldownMs: ms, markExpired: false, kind: 'rate' }
+    }
+    if (status === 408 || status === 425 || (status >= 500 && status <= 599) || /temporarily unavailable|上游连接失败|上游响应超时|timeout|network|fetch failed|ECONN|ETIMEDOUT|socket|empty|空响应/i.test(msg)) {
+      return { failover: true, retryable: true, cooldownMs: 20 * 1000, markExpired: false, kind: 'transient' }
+    }
+    if (/model[_ ]not[_ ]supported|not supported|不支持.{0,6}模型|当前仅支持配置模型|invalid.?request/i.test(msg)) {
+      return { failover: true, retryable: false, cooldownMs: 5 * 60 * 1000, markExpired: false, kind: 'model' }
+    }
+    return { failover: true, retryable: false, cooldownMs: 15 * 1000, markExpired: false, kind: 'other' }
+  }
+
+  function noteAccountFailure(pid, modelId, accountId, error, cls) {
+    if (!accountId || accountId === 'doubao-local') return
+    const message = errText(error)
+    if (cls.markExpired) {
+      const st = ensureProvider(pid)
+      const acc = st.accounts.find(a => a.id === accountId)
+      if (acc) {
+        acc.state = 'expired'
+        acc.stateDetail = message.slice(0, 200)
+        acc.error = message.slice(0, 200)
+        rawState().providers[pid] = st
+        persist()
+      }
+      return
+    }
+    if (cls.cooldownMs > 0) markCooldown(pid, modelId, accountId, cls.cooldownMs, message)
+  }
+
+  function accountLabelOf(pid, accountId) {
+    if (accountId === 'doubao-local') return '豆包网页登录'
+    const acc = ensureProvider(pid).accounts.find(a => a.id === accountId)
+    return acc?.nickname || acc?.label || accountId || '账号'
+  }
+
   async function* stream({ provider, model, request }) {
     const meta = EXTENDED_PROVIDER_BY_ID[provider]
     const modelId = String(model || '')
@@ -1091,45 +1273,120 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
           warn(`${meta?.name || provider} token saver 失败（已按原请求发送）：${errText(error).slice(0, 160)}`)
         }
       }
-      const target = await resolveChatTarget(provider)
-      const headers = {
-        'content-type': 'application/json',
-        accept: 'text/event-stream',
-        ...(target.apiKey ? { authorization: `Bearer ${target.apiKey}` } : {}),
-        ...target.extraHeaders,
-      }
-      const url = chatUrlFor(provider, target.baseUrl)
-      for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
-        let yieldedAnything = false
-        let sawOutput = false
-        let forwardedError = false
-        try {
-          for await (const event of streamUpstreamChat({ url, headers, payload, signal: request.signal })) {
-            yieldedAnything = true
-            if (event && event.type === 'done') continue
-            if (event && event.type === 'error') forwardedError = true
-            if (event && (event.type === 'text' || event.type === 'reasoning' || event.type === 'tool-start' || event.type === 'tool-delta')) sawOutput = true
-            yield event
-          }
-          if (target.persist) { try { target.persist() } catch { /* ignore */ } }
-          if (!sawOutput && !forwardedError) {
-            // 上游 200 但什么都没给：给出明确错误，不能让界面显示「已完成」却空白。
-            throw new Error(`${meta?.name || provider} 上游返回空响应（没有文本、思考或工具调用）`)
-          }
-          yield { type: 'done' }
+
+      // 多账号顺序：首选账号优先，其余按登录顺序；上游限流/鉴权/服务异常时自动切下一个。
+      let candidateIds
+      if (provider === 'doubao') {
+        candidateIds = ['doubao-local']
+      } else {
+        const ordered = orderedUsableAccounts(provider, modelId)
+        if (ordered.length === 0) {
+          await resolveChatTarget(provider) // 抛出与原逻辑一致的「未登录/凭据缺失」提示
           return
-        } catch (error) {
-          // 只有在还没有向客户端输出任何内容时才重试；已经吐字后不重放，避免重复回答。
-          if (!yieldedAnything && attempt < MAX_ATTEMPTS && !request.signal?.aborted && isTransientUpstreamError(error)) {
-            const delayMs = retryDelayMs(error, attempt)
-            warn(`${meta?.name || provider} 上游暂时不可用（${errText(error).slice(0, 160)}），${delayMs}ms 后自动重试（${attempt}/${MAX_ATTEMPTS - 1}）`)
-            await waitBeforeRetry(delayMs, request.signal)
+        }
+        candidateIds = ordered.map(a => a.id)
+      }
+
+      const multiAccount = candidateIds.length > 1
+      const maxRounds = multiAccount ? 1 : MAX_ATTEMPTS
+      let lastError = null
+      let retryableIds = new Set(candidateIds)
+      const failures = []
+
+      for (let round = 1; round <= maxRounds; round += 1) {
+        const nextRetryable = new Set()
+        for (const accountId of candidateIds) {
+          if (request.signal?.aborted) throw request.signal.reason || new Error('请求已取消')
+          if (round > 1 && !retryableIds.has(accountId)) continue
+          if (provider !== 'doubao') {
+            const acc = ensureProvider(provider).accounts.find(a => a.id === accountId)
+            if (!isUsableAccount(acc)) continue
+          }
+
+          let target
+          try {
+            target = await resolveChatTarget(provider, accountId)
+          } catch (error) {
             if (request.signal?.aborted) throw error
+            const cls = classifyAccountFailure(error)
+            lastError = error
+            failures.push({ accountId, error })
+            noteAccountFailure(provider, modelId, accountId, error, cls)
+            if (cls.retryable) nextRetryable.add(accountId)
+            if (multiAccount) warn(`${meta?.name || provider} 账号「${accountLabelOf(provider, accountId)}」准备失败（${errText(error).slice(0, 120)}），自动切换到下一个账号`)
             continue
           }
-          throw error
+
+          const headers = {
+            'content-type': 'application/json',
+            accept: 'text/event-stream',
+            ...(target.apiKey ? { authorization: `Bearer ${target.apiKey}` } : {}),
+            ...target.extraHeaders,
+          }
+          const url = chatUrlFor(provider, target.baseUrl)
+          let yieldedAnything = false
+          let sawOutput = false
+          try {
+            for await (const event of streamUpstreamChat({ url, headers, payload, signal: request.signal })) {
+              if (!event) continue
+              if (event.type === 'done') continue
+              if (event.type === 'error') {
+                // 还没产出任何内容时把 SSE/JSON 里的 error 当作账号失败处理，才能自动换号；
+                // 已经开始输出后不再重放，只把错误事件透传给客户端。
+                if (!sawOutput) {
+                  const streamError = new Error(String(event.error?.message || `${meta?.name || provider} 上游返回错误`))
+                  if (typeof event.error?.status === 'number') streamError.status = event.error.status
+                  throw streamError
+                }
+                yieldedAnything = true
+                yield event
+                continue
+              }
+              if (event.type === 'text' || event.type === 'reasoning' || event.type === 'tool-start' || event.type === 'tool-delta') sawOutput = true
+              yieldedAnything = true
+              yield event
+            }
+            if (target.persist) { try { target.persist() } catch { /* ignore */ } }
+            if (!sawOutput) {
+              // 上游 200 但什么都没给：按异常处理，切下一个账号或重试，不能让界面显示「已完成」却空白。
+              throw new Error(`${meta?.name || provider} 上游返回空响应（没有文本、思考或工具调用）`)
+            }
+            clearCooldown(provider, modelId, accountId)
+            yield { type: 'done' }
+            return
+          } catch (error) {
+            // 已经向客户端吐字后不重放，避免重复回答；尚未输出任何内容才自动换号。
+            if (yieldedAnything) throw error
+            if (request.signal?.aborted) throw error
+            const cls = classifyAccountFailure(error)
+            lastError = error
+            failures.push({ accountId, error })
+            noteAccountFailure(provider, modelId, accountId, error, cls)
+            if (cls.retryable) nextRetryable.add(accountId)
+            if (multiAccount) {
+              warn(`${meta?.name || provider} 账号「${accountLabelOf(provider, accountId)}」失败（${errText(error).slice(0, 140)}），自动切换到下一个账号`)
+            }
+            continue
+          }
         }
+
+        retryableIds = nextRetryable
+        if (round >= maxRounds || retryableIds.size === 0) break
+        if (!lastError || request.signal?.aborted) break
+        const delayMs = retryDelayMs(lastError, round)
+        warn(`${meta?.name || provider} 上游暂时不可用（${errText(lastError).slice(0, 160)}），${delayMs}ms 后自动重试（${round}/${maxRounds - 1}）`)
+        await waitBeforeRetry(delayMs, request.signal)
       }
+
+      if (multiAccount) {
+        const detail = failures.slice(0, 4).map(({ accountId, error }) =>
+          `${accountLabelOf(provider, accountId)}：${errText(error).slice(0, 90)}`).join('；')
+        const summary = new Error(`所有可用账号均调用失败（共 ${candidateIds.length} 个）：${detail || '上游异常'}`)
+        if (typeof lastError?.status === 'number') summary.status = lastError.status
+        summary.failoverSummary = true
+        throw summary
+      }
+      throw lastError || new Error(`${meta?.name || provider} 没有可用账号`)
     } catch (error) {
       let surfaced = error
       const rawMessage = errText(error)
@@ -1139,7 +1396,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
         void refreshProvider('meoo', { force: true }).catch(() => {})
         surfaced = new Error('秒悟 Meoo 当前账号不支持这个模型，已自动刷新可用模型目录，请重新选择列表中的模型')
         if (typeof error?.status === 'number') surfaced.status = error.status
-      } else if (isTransientUpstreamError(error)) {
+      } else if (!error?.failoverSummary && isTransientUpstreamError(error)) {
         surfaced = new Error(`${rawMessage}（已自动重试 ${MAX_ATTEMPTS - 1} 次仍失败，上游暂时繁忙，请稍后再试）`)
         if (typeof error?.status === 'number') surfaced.status = error.status
       }
@@ -1255,6 +1512,6 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     stream,
     collect,
     // 供自测使用
-    _internals: { adapters, store },
+    _internals: { adapters, store, addOrUpdateAccount, rawState, persist, clearProviderCooldowns },
   }
 }

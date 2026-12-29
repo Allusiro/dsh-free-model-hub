@@ -391,7 +391,7 @@ window.__ModuleLoader__.load({
           h('h2', null, 'FreeModel Hub'),
           h('p', { className: 'fmh_sub' }, '本地 AI 模型聚合网关 · 免费线路自动降级 · 账号渠道 · BYOK 自定义模型')),
         h('div', { className: 'fmh_heroright' },
-          h('span', { className: 'fmh_ver' }, 'v0.6.6'),
+          h('span', { className: 'fmh_ver' }, 'v0.6.7'),
           h('span', { className: 'fmh_statuspill ' + (enabled ? 'on' : 'off') },
             h('span', { className: 'dot' }),
             enabled ? '运行中' : '已停用'),
@@ -748,7 +748,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'fmh_card' },
           h('h3', null, '关于'),
           h('div', { className: 'fmh_about' },
-            h('div', null, 'FreeModel Hub v0.6.6'),
+            h('div', null, 'FreeModel Hub v0.6.7'),
             h('div', null, '适配 DeepSeek Harness 0.3.0-rc.4 及更高版本'),
             h('div', null, '本地 AI 模型聚合网关 · 免费线路自动降级 · 账号渠道 · BYOK 自定义模型'))))
     }
@@ -2572,6 +2572,8 @@ window.__ModuleLoader__.load({
         const stateText = state === 'ready' ? '已连接' : state === 'error' ? '连接异常' : state === 'expired' ? '登录过期' : state === 'disabled' ? '已关闭' : state === 'unconfigured' ? '未连接' : '读取中'
         const dotClass = chanState === 'connected' ? (state === 'error' ? ' err' : ' ok') : chanState === 'closed' ? '' : ' warn'
         const enabledAccounts = accounts.filter(a => a && a.enabled !== false).length
+        const usableAccounts = accounts.filter(a => a && a.enabled !== false && a.state !== 'expired' && a.state !== 'signed-out')
+        const quotaSummaryLabel = usableAccounts.length > 1 ? `总${p.quotaUnit || '余额'}` : '余额'
         const loginPhrase = p.id === 'meoo'
           ? '请点「打开登录页」在浏览器里登录 meoo.com；登录完成后本页会自动检测到账号。'
           : '已尝试在新窗口打开登录页；若没有弹出，请点「打开登录页」或复制链接。登录完成后会自动刷新账号列表。'
@@ -2604,7 +2606,7 @@ window.__ModuleLoader__.load({
             h('span', null, '账号 ', h('b', null, `${enabledAccounts}/${accounts.length}`), ' 启用'),
             h('span', null, '模型 ', h('b', null, models.length ? String(models.length) : '—')),
             h('span', { className: 'fmh_creditsummary' },
-              h('span', { className: 'fmh_credittotal' }, '余额 ', h('b', null, quotaText)))),
+              h('span', { className: 'fmh_credittotal' }, quotaSummaryLabel + ' ', h('b', null, quotaText)))),
           p.lastError ? h('div', { className: 'fmh_balanceerror', role: 'alert' },
             h('span', null, '刷新失败：' + String(p.lastError).slice(0, 160)),
             h(Btn, { mini: true, ghost: true, busy: refreshBusy, onClick: () => extRefreshProvider(p) }, '重试')) : null,
@@ -2714,14 +2716,18 @@ window.__ModuleLoader__.load({
                         h('div', { className: 'fmh_accrow', style: { gap: '6px', flexWrap: 'wrap', alignItems: 'center' } },
                           h('span', { style: { fontWeight: 600 } }, acc.label || acc.nickname || aid || '账号'),
                           h(Badge, { tone }, accStateText),
-                          acc.active ? h(Badge, { tone: 'brand' }, '当前') : null,
+                          acc.active ? h(Badge, { tone: 'brand' }, '优先') : null,
+                          acc.coolingDown ? h(Badge, {
+                            tone: 'warn',
+                            title: `该账号暂时不可用，已自动切到下一个账号${acc.cooldownReason ? '：' + String(acc.cooldownReason).slice(0, 140) : ''}`,
+                          }, '冷却中') : null,
                           accQuota ? h('span', { className: 'fmh_note' }, `余额 ${accQuota}`) : null,
                           acc.quotaError ? h('span', { className: 'fmh_note', style: { color: 'var(--fmh-error)' } }, '余额读取失败：' + String(acc.quotaError).slice(0, 140)) : null,
                           h('span', { style: { marginLeft: 'auto', display: 'inline-flex', gap: '6px', flexWrap: 'wrap' } },
                             !acc.active && accounts.length > 1 ? h(Btn, {
                               mini: true, ghost: true, busy: busyKey === `ext-active:${p.id}:${aid}`,
                               onClick: () => extSetActive(p, acc),
-                            }, '设为当前') : null,
+                            }, '设为首选') : null,
                             h(Btn, {
                               mini: true, ghost: true, danger: true, busy: busyKey === `ext-remove:${p.id}:${aid}`,
                               onClick: () => extRemove(p, acc),

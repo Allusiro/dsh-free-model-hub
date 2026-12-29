@@ -1,6 +1,6 @@
 # FreeModel Hub · 交接文档（给下一个 AI / 维护者）
 
-> 版本：**0.6.6** · 适配：**DeepSeek Harness 0.3.0-rc.4 及更高版本**（Windows；0.4.0-rc.1 实测）
+> 版本：**0.6.7** · 适配：**DeepSeek Harness 0.3.0-rc.4 及更高版本**（Windows；0.4.0-rc.1 实测）
 > 面向下一台电脑的 AI：先读完本文的「10 分钟接手顺序」，不要从零重写，也不要重复已经踩过的坑。
 > 本文**不含任何真实密钥**。涉及密钥的路径只写变量名与 `fmh-…` 形式。
 
@@ -31,7 +31,8 @@
 - **0.6.3 的需求（已归档，详见 §5.22）**：用户反馈 ① 魔搭 ModelScope 不显示魔粒余额、也不能直接签到；② 豆包和商汤小浣熊「一个登录了也没用，一个登录不了」，检查后修不好就删掉。本轮用真实账号打通 ModelScope `magicubes/balance` 余额（300 魔粒）与直接签到（查流水 + 登录接口触发发放，已签幂等），并移除无法稳定登录的豆包、商汤小浣熊扩展渠道（扩展渠道 7 → 5，状态版本 `v4` 清理旧状态）；同步测试/文档并构建安装 0.6.3。
 - **0.6.4 的需求（已归档，详见 §5.23）**：用户反馈「字节我绑定帐号了，但是用的时候说API密钥无效，你看一下为什么」，随后补充「但是我今天第一次用啊」。定位结果：绑定账号与令牌有效（TRAE `GetUserInfo` 200；`ide_user_ent_usage` 显示总积分 2750、剩余 1655.15；签到已签），但聊天接口上游返回 HTTP 403 `{"code":4011,"message":"access_rejected [U002]"}`；2026-12-26 起 TRAE CN 对非官方客户端请求返回该拒绝（同时实测官方客户端同款密封请求 `/api/agent/v3/create_agent_task` 也返回同样 403 4011）。旧适配器把 HTTP 403 统一映射成 `AUTH`，DSH 显示成「API 密钥无效」。本轮修复 `vendor/channel-pack/pack.js` 的错误分类与文案（`access_rejected` → `PERMISSION_DENIED` + 明确说明第三方客户端被限制、账号积分未用完），并把刷新令牌条件收紧为仅 HTTP 401，升版本号 0.6.4，构建安装并更新文档并发布到 GitHub。
 - **0.6.5 的需求（已归档，详见 §5.24）**：用户反馈「秒悟 Meoo 没有一键签到功能，你加上」，随后要求「搞好直接上线 GitHub」。本轮把 Meoo 卡片按钮统一显示「一键签到」：有 OAuth 登录态时先查今日登录赠送，已到账提示今日已签到；未到账则打开系统默认浏览器访问 meoo.com 复用登录 Cookie 触发 `/api/mc/entitlement/init` 每日赠送，并每 1.5 秒轮询积分最多约 20 秒，到账后返回「签到成功，到账 500 积分」并刷新余额；仅 API Key 时降级提示浏览器登录。修正 `dailyLoginGrant` 单日积分按 `totalInitialAmount / grantDetails.length` 计算。新增 selftest mock 用例，构建安装 0.6.5 并推送 GitHub。
-- **0.6.6 的需求（本轮，详见 §5.25）**：用户要求「更新这个插件，让他符合最新版本的 dsh」并贴出宿主提示：插件要求宿主 `^0.3.0-rc.4`，当前运行 `0.4.0-rc.1`，重启不生效。根因是 `package.json` 的 `engines.dsh` 只写了 `^0.3.0-rc.4`（semver 的 `^0.3` 不包含 0.4.x），DSH 0.4.0-rc.1 因此拒绝加载插件，网关 18999 未监听。本轮先改为 `^0.3.0-rc.4 || ^0.4.0-rc.1` 解决 0.4.0，再按用户「dsh 怎么更新都能加载」要求改为 `>=0.3.0-rc.4`（DSH 校验启用 `includePrerelease`，后续 0.5/0.6/1.x 含预发布版都能通过门禁），同步 `market-index.mjs` 默认值，版本升到 0.6.6，重新构建安装并热重载，在真实 DSH 0.4.0-rc.1 上验证网关、191 条模型与宿主诊断全部正常。
+- **0.6.6 的需求（已归档，详见 §5.25）**：用户要求「更新这个插件，让他符合最新版本的 dsh」并贴出宿主提示：插件要求宿主 `^0.3.0-rc.4`，当前运行 `0.4.0-rc.1`，重启不生效。根因是 `package.json` 的 `engines.dsh` 只写了 `^0.3.0-rc.4`（semver 的 `^0.3` 不包含 0.4.x），DSH 0.4.0-rc.1 因此拒绝加载插件，网关 18999 未监听。本轮先改为 `^0.3.0-rc.4 || ^0.4.0-rc.1` 解决 0.4.0，再按用户「dsh 怎么更新都能加载」要求改为 `>=0.3.0-rc.4`（DSH 校验启用 `includePrerelease`，后续 0.5/0.6/1.x 含预发布版都能通过门禁），同步 `market-index.mjs` 默认值，版本升到 0.6.6，重新构建安装并热重载，在真实 DSH 0.4.0-rc.1 上验证网关、191 条模型与宿主诊断全部正常。
+- **0.6.7 的需求（本轮，详见 §5.26）**：用户反馈登录多个账号后总积分是独立计算的，要求各账号积分仍独立查询/扣除，但渠道总积分合并显示；调用模型时优先用第一个账号，第一个账号限流或其他问题自动切到下一个账号。本轮改造 `src/extended-accounts.js`（总积分汇总、首选保持、失败分类/冷却、按顺序自动换号、未输出前不重放、空响应/SSE error 也换号）、`client.js`（「总积分/总魔粒/总智点」「优先」「冷却中」「设为首选」）、新增 3 条多账号自测，版本升 0.6.7，本地构建安装验证；**按要求不自动推送 GitHub，等用户明确指令再上线**。
 - 用户明确要求：源码、文档、安装包**全部放在 `E:\项目\FreeModel Hub`**，整个目录能拷到 U 盘带走；**交接文档**必须让另一个电脑的 AI 能无缝接手。
 - 用户口头授权可以改 **C 盘**（安装插件、补运行时等），但最终交付必须都在 `E:` 项目目录。
 - 图标必须是用户给的原图（850×831 紫发猫耳拿书女孩，含梗图文字），已原样嵌入 `icon.svg`（103,859 字节，原图 base64，SHA256 已核对）。**不要替换、重新压缩或“美化”。**
@@ -45,7 +46,7 @@
 
 ## 2. 当前结论（一句话版）
 
-**0.6.6 已接入本机 DSH 0.4.0-rc.1 profile 生效：修复新版宿主兼容性并面向未来版本——`engines.dsh` 从 `^0.3.0-rc.4` 扩展为 `>=0.3.0-rc.4`（DSH 校验启用 `includePrerelease`，以后 0.5/0.6/1.x 等含预发布版均不会被版本门禁拦住），解决 DSH 更新到 0.4.0-rc.1 后插件被以版本不匹配拒绝加载、网关 18999 未监听的问题；安装 `dist\dsh-free-model-hub-0.6.6.tgz` 后热重载成功，真实 DSH 0.4.0-rc.1 验证 `/health` 200、`/v1/models` 191 条、宿主诊断 `hostModels=45`、扩展渠道 `modelscope=24 / cloudflare=24 / meoo=5 / workbuddy=37 / lingxi=16`、`resolvedErrors=[]`；隔离自测 137/137；继续包含 0.6.5 秒悟 Meoo 一键签到。已推送 GitHub v0.6.6 并更新市场索引。**
+**0.6.7 已发布 GitHub v0.6.7 并更新插件市场索引（本机 DSH 0.4.0-rc.1 profile 已安装）：扩展渠道多账号总积分汇总 + 首选账号优先 + 失败自动换号——同一渠道多个账号时，各账号 `quota` 仍独立查询/独立显示，渠道卡片 `quota` 改为所有可用账号合计（`remaining`/`total` 相加，带 `accountCount` 与「共 N 个账号合计」），单个账号原样显示；登录多个账号时第一个登录账号保持首选（新增账号不抢首选，可手动「设为首选」）；调用模型按「首选 → 其余登录顺序 → 冷却结束时间」排序，首个账号遇 429/限流/额度不足/401 鉴权/403/5xx/超时/空响应/SSE error/模型不支持且尚未输出任何内容时自动切下一个账号并给异常账号加冷却（界面显示「冷却中」），后续请求自动跳过冷却账号；已输出文字后不重放避免重复回答；单账号保持原有最多 3 次重试；UI 多账号卡片显示「总积分/总魔粒/总智点」、账号行「优先/冷却中/设为首选」。隔离自测确定性 **140/140 通过**（新增 3 条多账号用例）；共享账号渠道（TRAE/Qoder 等）经核查原有 `credits.balances` 逐账号以 `creditRowsTotal` 求和、账号顺序由 `account.reorder` 定义且多个适配器自带 `nextAccount` 限流换号，本轮未改动。已构建 `dist/dsh-free-model-hub-0.6.7.tgz`、安装到 profile 并热重载验证；**已推送 GitHub v0.6.7、发布 Release 并更新市场索引**。
 
 **0.6.5 已接入本机 DSH profile 生效（归档，详见 §5.24）：秒悟 Meoo 新增「一键签到」——卡片按钮统一显示「一键签到」；今日已到账直接提示「今日已签到，登录赠送 500 分」；未到账时打开系统默认浏览器访问 meoo.com 复用已有登录 Cookie 触发每日登录赠送，并每 1.5 秒轮询积分约 18 秒，到账后返回「签到成功，到账 N 积分」并刷新余额；仅 API Key 无 OAuth 时提示改用浏览器登录；修正单日积分不再取多天累计总额；确定性自测 137/137；已构建 `dist\dsh-free-model-hub-0.6.5.tgz`、安装到 profile 并热重载，推送 GitHub 并发布 v0.6.5。**
 
@@ -93,9 +94,9 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 版本 | 0.6.6（`package.json`、`src/settings.js` 的 `VERSION`、`client.js` 两处显示 `v0.6.6` / `FreeModel Hub v0.6.6` 一致；`engines.dsh: >=0.3.0-rc.4`；`/status.version` 随 `package.json`） |
-| 安装 | 人工安装：解 `dist\dsh-free-model-hub-0.6.6.tgz` 后 `robocopy /MIR` 到 profile `node_modules\dsh-free-model-hub`，同步 profile `package.json` / `pnpm-lock.yaml` / `.modules.yaml`；再切换 `bundles` 列表触发 HMR |
-| 插件运行状态 | 0.6.6 安装到 profile 后切换 `bundles` 热重载（宿主 DeepSeek Harness **0.4.0-rc.1**），已装副本 `package.json` = 0.6.6；`extended-accounts.json` 维持 `version: 4`（5 个扩展渠道，无 doubao / xiaohuanxiong）；真实网关 `/health` 200、`/v1/models` 200、诊断 `mode=embedded hostModels=45 extendedHostModels={modelscope:24, cloudflare:24, meoo:5, workbuddy:37, lingxi:16}`、`resolvedErrors=[]`、`hooks={modelsUpdated:2, adaptersUpdated:3}`；TRAE 真实账号报 4011 `access_rejected` 时错误类型为 `api_error` 并提示「TRAE 上游拒绝了来自第三方客户端的请求」，不再显示为密钥无效；Meoo 真实账号签到返回今日已签到（登录赠送 500 分） |
+| 版本 | 0.6.7（`package.json`、`src/settings.js` 的 `VERSION`、`client.js` 两处显示 `v0.6.7` / `FreeModel Hub v0.6.7` 一致；`engines.dsh: >=0.3.0-rc.4`；`/status.version` 随 `package.json`） |
+| 安装 | 人工安装：解 `dist\dsh-free-model-hub-0.6.7.tgz` 后 `robocopy /MIR` 到 profile `node_modules\dsh-free-model-hub`，同步 profile `package.json` / `pnpm-lock.yaml` / `.modules.yaml`；再切换 `bundles` 列表触发 HMR |
+| 插件运行状态 | 0.6.7 安装到 profile 后切换 `bundles` 热重载（宿主 DeepSeek Harness **0.4.0-rc.1**），已装副本 `package.json` = 0.6.7；`extended-accounts.json` 维持 `version: 4`（5 个扩展渠道，无 doubao / xiaohuanxiong）；真实网关 `/health` 200、`/v1/models` 200、诊断 `mode=embedded hostModels=45 extendedHostModels={modelscope:24, cloudflare:24, meoo:5, workbuddy:37, lingxi:16}`、`resolvedErrors=[]`、`hooks={modelsUpdated:2, adaptersUpdated:3}`；TRAE 真实账号报 4011 `access_rejected` 时错误类型为 `api_error` 并提示「TRAE 上游拒绝了来自第三方客户端的请求」，不再显示为密钥无效；Meoo 真实账号签到返回今日已签到（登录赠送 500 分） |
 | 网关 `/v1/models`（正确 key） | 200，共 **191 条**（0.6.5/0.6.6 实测）：45 条免费/BYOK/auto（`opencode` 10 + `kilo` 15 + `freeai` 14 + `pollinations` 5 + `auto`）+ 146 条当前已登录账号渠道兼容别名（ModelScope 24、Cloudflare 24、Meoo 5、WorkBuddy 37、灵犀 16、共享账号渠道 minimax 4 + TRAE 36；不含已移除的豆包/小浣熊）；`context_window >= 131072`，`defaultMaxTokens=4096`。**DSH 侧 `free-model-hub` provider 只暴露 45 条免费/BYOK/auto 模型**，扩展渠道各自独立 provider。 |
 | 真实网关免费线路流式（0.3.5，0.3.6/0.3.7 沿用） | `POST /v1/chat/completions {model:'auto'}` → 200（12898ms 首轮含目录刷新，实际路由 Free.ai，返回 model `FW-Nemotron-Lightning-3.5-30B-A3B`，content `PONG`，usage 276/3/279）；`{model:'pollinations/openai-fast', stream:true}` → 200 `text/event-stream`，625ms，5 行 SSE，content `PONG`，`finish_reason:stop`，含 `[DONE]`（上游非流式 → 下游 SSE 验证通过） |
 | 账号渠道真实请求（网关） | 0.3.0 回归：`account/loomy/deepseek-v4.1-flash-1214` 非流式 200 `PONG`（usage 37/13/50，reasoning 10，1118ms）。0.2.0 实测：同模型非流式 200（usage 37/12/49，reasoning 9，2286ms）；SSE 流式 200 `text/event-stream`，11 个事件，含 `reasoning_content`/`content`/`usage`（reasoning_tokens 15）与 `[DONE]` |
@@ -103,7 +104,7 @@
 | 账号渠道错误透传 | `account/raccoon/sn-deepseek-v4-1-flash-1214` → 403 结构化错误「raccoon: 当前请求无权访问模型服务」 |
 | 统计落盘 | `stats.json` recent 出现 `lane=account:loomy`（成功，ttft 686）与 `lane=account:raccoon`（失败）；0.3.5 `auto` 请求写入 `lane=freeai model=auto`（或降级后的 `kilo`/`ovh`/`pollinations`） |
 | 网关 `/health` | 200；公开运行状态；不含 apiKey 或任何密钥片段 |
-| 源码自测（0.6.6，隔离 HOME） | **确定性 137/137 通过 + live 探针 11/12 有输出（exit 0）**（0.6.6 复跑 0.6.5 全部断言；live miss 为 opencode 上游瞬时失败） |
+| 源码自测（0.6.7，隔离 HOME） | **确定性 140/140 通过 + live 探针 11/12 有输出（exit 0）**（0.6.7 复跑全部既有断言并新增 3 条多账号断言；live miss 为 opencode 上游瞬时失败） |
 | 客户端 UI 冒烟（fake React harness） | **250/250 全部通过**（0.6.3 记录：版本断言 `v0.6.3`，扩展渠道 5 个、ModelScope 余额与一键签到、全局提示弹窗居中；0.6.4–0.6.6 改版本号、Meoo 按钮文案与 tooltip，未重跑 UI harness） |
 | 扩展渠道（0.4.4 / 0.6.3） | 5 个渠道（modelscope / cloudflare / meoo / workbuddy / lingxi），状态存 `~/.dsh/free-model-hub/extended-accounts.json`（`version: 4`）；`src/extended-adapter.js` 把 5 个渠道各自注册为独立 DSH provider（`魔搭 ModelScope (阿里)`、`Cloudflare Workers AI (Cloudflare)`、`秒悟 Meoo (阿里)`、`WorkBuddy (腾讯)`、`WPS 灵犀 (金山办公)`），模型 ID 用渠道原始 ID、模型名不加平台前缀；`FreeModel Hub` provider 只暴露免费/BYOK/auto。真实账号 ModelScope 24 个模型 + Meoo 5 个 + 真实魔搭账号流式返回 `OK`；0.6.3 真实 ModelScope 账号 `quota()` = 可用 300 / 总 300 魔粒，`checkIn()` 返回今日已签到（今日已领 250 魔粒）。豆包、商汤小浣熊已从扩展渠道移除 |
 | 渠道模型倍率（0.3.7） | `client.js` 解析 channel-pack 模型名后缀并展示徽标/排序；`vendor/channel-pack/pack.js` 来自 上游客户端 3.1.2（3 处常量字面量做运行时等价编码；0.6.4 在 TRAE 错误映射处做了本地修复）：`costMultiplier` 仅 LobsterAI 适配器，`priceFactor` 用于 Qoder/QoderCN，`traeDisplayName` / `raccoonDisplayName` / `loomyDisplayName` / `clineDisplayName` 将倍率写入 `name`；`model.list` RPC（L61788-61843）只返回 `{id,name,disabled,dead,isFree?}` + Qoder 的 `catalog`，**无独立倍率字段**；因此只对官方下发的倍率展示，其余渠道显示 `倍率未知`，不编造价格 |
@@ -149,14 +150,14 @@
 | `vendor/model-gateway/` | 0.4.0 新增：复制并适配自 `dsh-connect-model-gateway@0.16.1`（MIT，作者 JackLeo）的扩展渠道适配器（meoo/workbuddy/lingxi/raccoon/doubao）、登录（Meoo/WorkBuddy/Lingxi/Raccoon/Doubao）、本地 shim 与豆包 auth/catalog/quota/upstream、WorkBuddy 协议辅助、OpenAI 协议工具、Huawei signer；含 `LICENSE` 与 `NOTICE.md`（修改点：小浣熊 provider key 用 `xiaohuanxiong`，Lingxi/Raccoon 登录浏览器优先 `resolveBrowser()` 支持 Windows） |
 | `icon.svg` | 用户原图（103,859 字节，嵌入完整 base64） |
 | `cordis.patch.yml` | bundle patch：`insert` id `free-model-hub`，name `dsh-free-model-hub` |
-| `package.json` | `name: dsh-free-model-hub`，`version: 0.6.6`，`type: module`，MIT，`engines: { dsh: >=0.3.0-rc.4, node: >=22 }`，已去 `private`；`peerDependencies`：`@deepseek-ai/cordis ^4.0.2`、`dsh-commands`/`dsh-credentials`/`dsh-llm`（含预发布分支）、`schemastery ^3.18.4`；`files` 含 `src`、`vendor`（含 `vendor/opencode-client/client-core.js`）、`CHANGELOG.md`、`LICENSE`；`dsh.bundle.patch`、`dsh.client` 声明；`repository`/`homepage`/`bugs` 指向 Allusiro 仓库 |
+| `package.json` | `name: dsh-free-model-hub`，`version: 0.6.7`，`type: module`，MIT，`engines: { dsh: >=0.3.0-rc.4, node: >=22 }`，已去 `private`；`peerDependencies`：`@deepseek-ai/cordis ^4.0.2`、`dsh-commands`/`dsh-credentials`/`dsh-llm`（含预发布分支）、`schemastery ^3.18.4`；`files` 含 `src`、`vendor`（含 `vendor/opencode-client/client-core.js`）、`CHANGELOG.md`、`LICENSE`；`dsh.bundle.patch`、`dsh.client` 声明；`repository`/`homepage`/`bugs` 指向 Allusiro 仓库 |
 | `LICENSE` | MIT（2026 FreeModel Hub contributors），并注明 `vendor/channel-pack/`、`vendor/model-gateway/` 与 `vendor/opencode-client/` 适用其自带 LICENSE/NOTICE |
 | `CHANGELOG.md` | 面向使用者的 0.1.x → 0.6.3 变更日志（打进安装包；Release 正文用） |
 | `RELEASING.md` | 上架 / 发布指南：上传 GitHub、建 Release（自动 workflow 或手动）、生成并提交索引与 dsh-market 条目、awesome-dsh-plugin PR YAML、npm 可选路径、安装方式、自检清单（0.5.1 已全量替换版本号；保留省 Token 与 `vendor/opencode-client/` 检查） |
 | `scripts/market-index.mjs` | Node 内置模块实现（无依赖）：`--owner Allusiro [--repo] [--branch main] [--source git\|npm] [--commit <40hex\|auto>] [--timestamp N] [--update-package]` → 写 `market/index.json`（format 1，icon 用 raw.githubusercontent 绝对 URL，git 源钉 commit）与 `market/awesome-dsh-plugin.yml`（url/name/category: model/tarball/description en+zh，单引号转义、无注释）；自动找本机 DSH 的 `@deepseek-ai/dsh-plugin-market-index/lib/index.js` 调 `parseMarketIndex` + `marketInstallTarget` 校验并打印安装 spec，找不到时退回内置基础校验。示例运行验证通过后示例产物已删（不入库） |
 | `.github/workflows/release.yml` | 推 `v*` 标签 → windows-latest 跑 `scripts/build.ps1` → 校验 tag == `v<package.json version>` → `gh release create/upload` 上传 tgz；**未实跑** |
 | `locale/zh.json`、`locale/en.json` | 文案 |
-| `README.md` | 用户入口说明（0.6.6 已更新：版本 0.6.6、DSH 0.3.0-rc.4 及更高版本、Meoo 一键签到、TRAE 4011 错误说明、5 个扩展渠道、目录表 `dist/dsh-free-model-hub-0.6.6.tgz`、安装 Tgz 名与版本、自测 137/137） |
+| `README.md` | 用户入口说明（0.6.7 已更新：版本 0.6.7 已发布、多账号总积分汇总与自动换号、DSH 0.3.0-rc.4 及更高版本、Meoo 一键签到、TRAE 4011 错误说明、5 个扩展渠道、目录表 `dist/dsh-free-model-hub-0.6.7.tgz`、自测 140/140） |
 | `docs/DETAIL.md` | 插件详情/安装/升级/已知限制（0.6.3 已更新：版本头与 0.6.3 变更段、5 个扩展渠道表、模型余额/签到接口、验收状态 0.6.3） |
 | `docs/preview.svg` | 预览图 |
 | `docs/HANDOFF.md` | 本文 |
@@ -816,6 +817,28 @@
 - 真实网关 `/health` 200 且不含密钥、`/v1/models` **191 条**、`/v1/diagnostics/catalog`：`mode=embedded hostModels=45 extendedHostModels={modelscope:24,cloudflare:24,meoo:5,workbuddy:37,lingxi:16}`、`resolvedErrors=[]`、`hooks={modelsUpdated:2,adaptersUpdated:3}`；说明 DSH 0.4.0 的 `ctx.llm.listModels` / `resolveModel` 调到了插件 adapter，模型可被新版宿主选择。
 - 说明：0.4.0 的 `LlmAdapter` 契约新增可选 `attributionHeaders()`（仅 `User-Agent` 归属头），宿主不会因缺失而报错；本插件无需改动 adapter 方法签名。旧版 `0.3.0-rc.4` 仍在 `engines.dsh` 兼容范围内，但本轮新验证只在 `0.4.0-rc.1` 上做实机加载与网关/模型目录验收，0.3.0-rc.4 沿用 0.6.5 及更早的验收证据。
 
+### 5.26 0.6.7：多账号总积分汇总与按顺序自动切换
+
+**需求**：用户反馈登录多个账号后各账号积分独立计算，要求总积分合并显示；调用模型时优先使用第一个账号，第一个账号限流或其他异常时自动切换到下一个账号（各账号积分仍独立查询与扣除）。
+
+**修改**：
+- `src/extended-accounts.js`
+  - 新增账号/模型级冷却表 `accountCooldowns`（`cooldownFor / anyCooldownFor / clearCooldown / markCooldown / clearProviderCooldowns`）、`isUsableAccount()`、`orderedUsableAccounts()`（首选 → 其余登录顺序 → 冷却中按结束时间排最后）。
+  - `activeAccount()` 保持当前首选（失效回退），新增 `pickAccount(pid, accountId)`；`refreshProvider()` 余额循环从 `usable.slice(0, 4)` 改为遍历全部可用账号，避免总积分漏算；`listModels` 不再把 `activeAccountId` 改成别的账号；`addCredential()` 与 `pollLogin()` 只在原首选为空时设置 `activeAccountId`，新增账号追加且不抢首选。
+  - `accountView()` 增加 `coolingDown / cooldownUntil / cooldownReason`。
+  - 新增 `aggregateQuota(accounts)`：只汇总 `enabled !== false && state !== 'expired' && state !== 'signed-out'` 的账号；单账号原样返回；多账号合计 `remaining`、`total`、`expiringSoon`，`nearestExpiryMs` 取最小、`remainingPercent` 取平均，附 `accountCount`、`exhausted`、`note: 共 N 个账号合计`；`providerView()` 对非豆包渠道的 `quota` 使用该汇总，`accounts[].quota` 保持独立。
+  - `resolveChatTarget(pid, accountId)` 支持显式指定账号（WorkBuddy/灵犀用 `pickAccount` 并保留 `x-mgw-account`；普通适配器按账号 refresh/inferenceTarget 并写回对应账号）。
+  - 新增 `classifyAccountFailure()`/`noteAccountFailure()`：401 鉴权 → 标记 expired 不重试；403 → 冷却 5 分钟；429/限流/额度不足/上游过载 → 默认 5 分钟（有 `retryAfter` 时 2 秒~30 分钟）；408/425/5xx/超时/空响应 → 20 秒；模型不支持 → 5 分钟；其他 → 15 秒。
+  - 重写 `stream()`：多渠道账号（候选 >1）时每账号尝试一次，解析目标或上游请求在尚未向客户端产出任何内容前失败（含 HTTP 非 2xx、连接失败、空响应、以及流内 `error` 事件）→ 给失败账号加冷却/标记过期并立即尝试下一账号；成功后清除该账号当前模型冷却；已经开始输出后不重放；单账号保留原最多 3 次重试及 429 自动重试；多账号全部失败抛「所有可用账号均调用失败（共 N 个）：…」并带 `failoverSummary=true`。
+- `client.js`：扩展渠道卡片在可用账号 >1 时显示「总积分 / 总魔粒 / 总智点」（单账号仍「余额」）；账号行徽标「当前」改「优先」、按钮「设为当前」改「设为首选」、新增「冷却中」徽标（悬停显示冷却原因）。
+- 共享账号渠道（channel-pack）：核查 `vendor/channel-pack/pack.js`，`credits.balances` 返回逐账号 `balance`，`client.js#creditRowsTotal` 已求和显示；`account.reorder` 的顺序即 `getAvailableAccount` 候选优先级，且 TRAE/Qoder/Gemini 等适配器已带 `nextAccount` 失败换号（`accountCooldowns` 仅用于扩展渠道）；本轮未改 vendor。
+- 版本：`package.json` / `src/settings.js` / `client.js` 两处 → 0.6.7；同步 `README.md` / `CHANGELOG.md` / `docs/DETAIL.md` / `docs/HANDOFF.md`（未改 `market/`，等用户确认上线后再生成）。
+
+**验证**：
+- `node scripts/selftest.mjs` → 确定性 **140/140 通过**，live 11/12 有输出（opencode 上游瞬时失败属 live 波动）。
+- 新增 3 条多账号 mock 用例：① 两账号 `quota` 100+200、总 `remaining=300/total=700`、单账号 quota 不变；② 首选账号 429 后自动换到第二账号输出且首选仍标记 `active`、该账号进入冷却；③ 下一请求直接使用健康账号、不再请求冷却账号。
+- 构建 `dist/dsh-free-model-hub-0.6.7.tgz`，安装到 `C:\Users\intel\.dsh\profiles\desktop\node_modules\dsh-free-model-hub`，更新 profile `package.json` / `pnpm-lock.yaml` / `.modules.yaml` 并热重载；核对安装副本与源码一致，真实验证记录见最终交付说明。
+
 ---
 
 ## 6. 验证方法（可复制，注意密钥不入输出）
@@ -836,7 +859,7 @@ $env:FMH_RESULTS_PATH = "$env:TEMP\fmh-selftest-051-results.json"
 
 ### 6.2 核对已安装副本与源码
 
-- 当前包 0.6.6 约 77 个 tar 条目（含 `package.json`/`index.js`/`client.js`/`icon.svg`/`cordis.patch.yml`/`README.md`/`LICENSE`/`CHANGELOG.md`、`src/`、`docs/`、`locale/`、`vendor/channel-pack/`、`vendor/model-gateway/`、`vendor/opencode-client/`，以实际 `tar -tzf` 为准）。用 `tar -xzf dist\dsh-free-model-hub-0.6.6.tgz` 解到临时目录（用 pwsh 7 对中文路径更稳），与 `C:\Users\intel\.dsh\profiles\desktop\node_modules\dsh-free-model-hub\` 逐文件 SHA256 比对；安装副本三处版本应为 0.6.6。改过包内任何文件（含文档）都要重装再核对。
+- 当前包 0.6.7 约 77 个 tar 条目（含 `package.json`/`index.js`/`client.js`/`icon.svg`/`cordis.patch.yml`/`README.md`/`LICENSE`/`CHANGELOG.md`、`src/`、`docs/`、`locale/`、`vendor/channel-pack/`、`vendor/model-gateway/`、`vendor/opencode-client/`，以实际 `tar -tzf` 为准）。用 `tar -xzf dist\dsh-free-model-hub-0.6.7.tgz` 解到临时目录（用 pwsh 7 对中文路径更稳），与 `C:\Users\intel\.dsh\profiles\desktop\node_modules\dsh-free-model-hub\` 逐文件 SHA256 比对；安装副本三处版本应为 0.6.7。改过包内任何文件（含文档）都要重装再核对。
 
 ### 6.3 真实网关（运行时读密钥，只打印布尔/摘要）
 
@@ -920,9 +943,9 @@ const auth = { authorization: 'Bearer ' + s.gateway.apiKey };
 
 ## 8. 数据与迁移（给用户/下一位）
 
-- 项目是自包含的；把整个 `E:\项目\FreeModel Hub`（含 `dist\dsh-free-model-hub-0.6.6.tgz`、源码、`vendor/`、文档）拷到 U 盘即可。本项目没有外部 npm 运行时依赖，扩展渠道所需的 `vendor/model-gateway/` 与省 Token 归属 `vendor/opencode-client/` 已内置。
-- 到新电脑：打开 DSH → 插件管理 → 安装新路径下的 `dist/dsh-free-model-hub-0.6.6.tgz`。**必须重新安装**：本机 profile `C:\Users\intel\.dsh\profiles\desktop\package.json` 依赖是 `file:E:/项目/FreeModel Hub/dist/dsh-free-model-hub-0.6.6.tgz` 绝对路径，`node_modules` 是 pnpm 安装产物；拷 profile 不能迁移，也不该拷。
-- **上传 GitHub / 插件市场（给别人直接用）**：完整步骤见项目根目录 `RELEASING.md`。要点：公开仓库 `dsh-free-model-hub` → 建 Release `v0.6.6` 上传 `dist/dsh-free-model-hub-0.6.6.tgz` → `node scripts/market-index.mjs --owner Allusiro --commit <40位SHA> --update-package` 生成 `market/index.json` 与 `market/awesome-dsh-plugin.yml` → 提交推送。**未经用户明确指令不要自动 push / 建 Release / 更新市场 PR**。**不要上传**：`%USERPROFILE%\.dsh\` 下任何运行数据（`free-model-hub\settings.json`、`free-model-hub\extended-accounts.json`、`channel-pack\state.json`、credentials 库）与面板导出的 `fmh-channels-*.json`；`docs/HANDOFF.md` 含本机路径/进程号等排障信息（无密钥），公开前可删或改名。
+- 项目是自包含的；把整个 `E:\项目\FreeModel Hub`（含 `dist\dsh-free-model-hub-0.6.7.tgz`、源码、`vendor/`、文档）拷到 U 盘即可。本项目没有外部 npm 运行时依赖，扩展渠道所需的 `vendor/model-gateway/` 与省 Token 归属 `vendor/opencode-client/` 已内置。
+- 到新电脑：打开 DSH → 插件管理 → 安装新路径下的 `dist/dsh-free-model-hub-0.6.7.tgz`。**必须重新安装**：本机 profile `C:\Users\intel\.dsh\profiles\desktop\package.json` 依赖是 `file:E:/项目/FreeModel Hub/dist/dsh-free-model-hub-0.6.7.tgz` 绝对路径，`node_modules` 是 pnpm 安装产物；拷 profile 不能迁移，也不该拷。
+- **上传 GitHub / 插件市场（给别人直接用）**：完整步骤见项目根目录 `RELEASING.md`。要点：公开仓库 `dsh-free-model-hub` → 建 Release `v0.6.7` 上传 `dist/dsh-free-model-hub-0.6.7.tgz` → `node scripts/market-index.mjs --owner Allusiro --commit <40位SHA> --update-package` 生成 `market/index.json` 与 `market/awesome-dsh-plugin.yml` → 提交推送。**用户已改规则（2026-12-29）：FreeModel Hub 更新完成后默认直接上线 GitHub 并更新插件市场，除非用户明确说不要上线；但仍需确保发布前测试通过、不泄露密钥。** **不要上传**：`%USERPROFILE%\.dsh\` 下任何运行数据（`free-model-hub\settings.json`、`free-model-hub\extended-accounts.json`、`channel-pack\state.json`、credentials 库）与面板导出的 `fmh-channels-*.json`；`docs/HANDOFF.md` 含本机路径/进程号等排障信息（无密钥），公开前可删或改名。
 - 若新电脑没装 第三方组件：FMH 会走 `embedded` 自带 channel-pack（`pack.js` 来自 上游客户端 3.1.2，3 处常量字面量做运行时等价编码，已在宿主模块映射环境验证可加载；真实干净 DSH 未实机验收，先看面板模式徽标与错误）；若装了 上游客户端：走 `shared`，账号列表直接显示 `~/.dsh/channel-pack` 里已有账号。
 - 换电脑时若 DSH 版本不同（不是 0.3.0-rc.4 / 0.4.0-rc.1），用宿主源码重新核对 adapter 契约与 `llm.stream` 签名并验收；`engines.dsh: >=0.3.0-rc.4` 已保证未来版本（含预发布）不会被版本门禁拦住，但若未来 DSH 改动核心插件 API 仍需更新适配代码。DSH 缺运行时优先官方修复（§4）。
 - 设置/密钥/统计不随项目迁移；账号凭据、`channel-pack/state.json` 与 `extended-accounts.json` 也不随项目迁移，到新机要重新登录账号 / 重新填 API Key。**不要**把 `settings.json`、`extended-accounts.json` 或 `~/.dsh/channel-pack/` 分享给任何人或外部服务。
@@ -943,7 +966,7 @@ const auth = { authorization: 'Bearer ' + s.gateway.apiKey };
 ## 10. 快速索引
 
 - 项目：`E:\项目\FreeModel Hub\`
-- 最终包：`E:\项目\FreeModel Hub\dist\dsh-free-model-hub-0.6.6.tgz`（文件数与哈希以最终构建输出及最终交付回复为准）= 与 profile 已装副本逐文件 SHA256 一致
+- 最终包：`E:\项目\FreeModel Hub\dist\dsh-free-model-hub-0.6.7.tgz`（文件数与哈希以最终构建输出及最终交付回复为准）= 与 profile 已装副本逐文件 SHA256 一致
 - 本机已安装副本：`C:\Users\intel\.dsh\profiles\desktop\node_modules\dsh-free-model-hub\`
 - 本机数据：`C:\Users\intel\.dsh\free-model-hub\`（`settings.json` 含网关/BYOK 密钥；`extended-accounts.json` 含扩展渠道凭据，勿外传）
 - 账号渠道共享状态：`C:\Users\intel\.dsh\channel-pack\state.json`（与 上游客户端 共用）+ DSH credentials

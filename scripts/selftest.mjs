@@ -1145,6 +1145,82 @@ async function main() {
     }
   }
 
+  section('extended channels — 多账号总积分汇总与按顺序自动切换（0.6.7）')
+  {
+    const { createExtendedAccounts } = await import('../src/extended-accounts.js')
+    const prevHome = process.env.FREE_MODEL_HUB_HOME
+    const multiHome = path.join(os.tmpdir(), `fmh-selftest-multi-${Date.now()}`)
+    process.env.FREE_MODEL_HUB_HOME = multiHome
+    const realFetch = globalThis.fetch
+    const calls = { a: 0, b: 0 }
+    let ext = null
+    try {
+      ext = createExtendedAccounts({ logger: { info() {}, warn() {}, error() {} } })
+      ext._internals.addOrUpdateAccount('modelscope', { id: 'ms-a', label: '账号 A', credential: { apiKey: 'ms-key-a' } })
+      ext._internals.addOrUpdateAccount('modelscope', { id: 'ms-b', label: '账号 B', credential: { apiKey: 'ms-key-b' } })
+      const raw = ext._internals.rawState().providers.modelscope
+      raw.accounts[0].quota = { remaining: 100, total: 300 }
+      raw.accounts[0].nickname = '账号 A'
+      raw.accounts[1].quota = { remaining: 200, total: 400 }
+      raw.accounts[1].nickname = '账号 B'
+      ext._internals.persist()
+      const view = ext.stateView().providers.find(p => p.id === 'modelscope')
+      check('multi-account quota aggregates channel total while each account keeps its own quota',
+        view.accounts.length === 2 && view.accounts[0].active === true
+        && view.accounts[0].id === 'ms-a' && view.accounts[1].id === 'ms-b'
+        && view.quota?.remaining === 300 && view.quota?.total === 700
+        && view.quota?.accountCount === 2 && /共 2 个账号合计/.test(String(view.quota?.note || ''))
+        && view.accounts[0].quota?.remaining === 100 && view.accounts[1].quota?.remaining === 200,
+        JSON.stringify({ quota: view.quota, accounts: view.accounts.map(a => ({ id: a.id, active: a.active, quota: a.quota })) }))
+
+      globalThis.fetch = async (url, init = {}) => {
+        const auth = String(init.headers?.authorization || init.headers?.Authorization || '')
+        if (auth === 'Bearer ms-key-a') {
+          calls.a += 1
+          return new Response(JSON.stringify({ error: { code: 'Throttling.ServiceOverloaded', message: 'rate limited' } }), {
+            status: 429, headers: { 'content-type': 'application/json' },
+          })
+        }
+        if (auth === 'Bearer ms-key-b') {
+          calls.b += 1
+          return new Response(JSON.stringify({
+            id: 'chatcmpl-b', object: 'chat.completion',
+            choices: [{ index: 0, message: { role: 'assistant', content: 'FROM-ACCOUNT-B' }, finish_reason: 'stop' }],
+          }), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
+        throw new Error('unexpected auth header: ' + auth)
+      }
+      const events1 = []
+      for await (const ev of ext.stream({
+        provider: 'modelscope', model: 'Qwen/Qwen3-Test',
+        request: { messages: [{ role: 'user', content: [{ type: 'text', text: 'hi' }] }], maxTokens: 16 },
+      })) events1.push(ev)
+      const text1 = events1.filter(e => e.type === 'text').map(e => e.text).join('')
+      const viewAfter = ext.stateView().providers.find(p => p.id === 'modelscope')
+      check('preferred account 429 automatically fails over to next account without user action',
+        text1 === 'FROM-ACCOUNT-B' && calls.a === 1 && calls.b === 1
+        && events1.every(e => e.type !== 'error') && events1.some(e => e.type === 'done')
+        && viewAfter.accounts[0].active === true && viewAfter.accounts[0].coolingDown === true
+        && viewAfter.accounts[0].quota?.remaining === 100 && viewAfter.accounts[1].quota?.remaining === 200,
+        JSON.stringify({ text1, calls, cooldown: viewAfter.accounts.map(a => ({ id: a.id, active: a.active, cooling: a.coolingDown })) }))
+
+      const events2 = []
+      for await (const ev of ext.stream({
+        provider: 'modelscope', model: 'Qwen/Qwen3-Test',
+        request: { messages: [{ role: 'user', content: [{ type: 'text', text: 'again' }] }], maxTokens: 16 },
+      })) events2.push(ev)
+      const text2 = events2.filter(e => e.type === 'text').map(e => e.text).join('')
+      check('next request skips cooling account and uses healthy account directly',
+        text2 === 'FROM-ACCOUNT-B' && calls.a === 1 && calls.b === 2,
+        JSON.stringify({ text2, calls }))
+    } finally {
+      globalThis.fetch = realFetch
+      try { await ext?.dispose?.() } catch { /* ignore */ }
+      process.env.FREE_MODEL_HUB_HOME = prevHome
+      try { fs.rmSync(multiHome, { recursive: true, force: true }) } catch { /* ignore */ }
+    }
+  }
+
   section('token saver — 省 Token（内置：RTK / 提示词压缩 / 本地应答 / 节省统计）')
   {
     const { applyChatTokenSavers, tryLocalAnswer } = await import('../src/token-saver-runtime.js')
