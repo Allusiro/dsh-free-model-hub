@@ -27,12 +27,12 @@
       },
       "versions": [
         {
-          "version": "0.6.7",
-          "publishTimestamp": 1798510467,
+          "version": "0.6.8",
+          "publishTimestamp": 1798531078,
           "source": {
             "type": "git",
             "url": "https://github.com/Allusiro/dsh-free-model-hub",
-            "commit": "ab4f61c6e82d0203433284c280f4ce8181ec106a"
+            "commit": "b7e654cad431449365db90b3ba18f9cd4a32b813"
           },
           "engines": {
             "dsh": ">=0.3.0-rc.4"
