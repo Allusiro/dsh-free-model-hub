@@ -344,6 +344,34 @@ async function main() {
       && fmf.parseModelSizeB('deepseek-v4.1-flash-free') === 0)
   }
 
+  section('TRAE CN v5 channel — sealed request / official headers')
+  {
+    const v5 = await import('../vendor/channel-pack/v5bridge.mjs')
+    const v3 = await import('../vendor/channel-pack/agentv3.mjs')
+    const sealed = v5.sealV5('{"hello":"world"}')
+    check('v5 AES-256-GCM body round-trips and carries pin + timestamp',
+      v3.unseal(sealed.body, sealed.pin, sealed.at) === '{"hello":"world"}'
+      && /^[0-9a-f]{16}$/.test(sealed.pin) && /^\d+$/.test(sealed.at))
+    const dev = { token: 'test-token', uid: 'uid-1', deviceId: '123456789012345', machineId: 'a'.repeat(64) }
+    const site = { id: 'trae-cn', appId: '6eefa01c-1036-4c7e-9ca5-d891f63bfcd8', brand: 'PC', hosts: { billing: 'https://api5-normal.mchost.guru' } }
+    const req = {
+      model: 'deepseek-v4.1-flash',
+      messages: [{ role: 'system', content: 'sys' }, { role: 'user', content: 'hello v5' }],
+      tools: [{ type: 'function', function: { name: 'lookup', description: 'lookup', parameters: { type: 'object', properties: { q: { type: 'string' } } } } }],
+    }
+    const built = v5.v5Request(req, dev, site, 'deepseek-v4.1-flash', { fn: 'solo_agent', effort: 'high' })
+    const decoded = built ? JSON.parse(v3.unseal(built.body, built.headers['x-request-pin'], built.headers['x-requested-at'])) : null
+    check('v5 request targets official generate endpoint with 3.4.44 headers and decodes to agent task',
+      !!built && built.url === 'https://api5-normal.mchost.guru/api/agent/v5/generate'
+      && built.headers['x-ide-version'] === '3.4.44' && built.headers['x-ide-version-code'] === '20261222'
+      && built.headers['x-request-pin'] === built.headers['x-request-pin']
+      && !('x-helios' in built.headers) && !('x-medusa' in built.headers)
+      && decoded?.run_context?.agent?.model_name === 'deepseek-v4.1-flash'
+      && decoded?.run_context?.agent?.function === 'solo_agent'
+      && decoded?.input?.user_message?.messages?.[0]?.text_content?.includes('hello v5')
+      && decoded?.run_context?.capabilities?.mcp_tool_names?.client?.[0] === 'lookup')
+  }
+
   section('management API — status / settings')
   const statusRes = await invokeApi(handler, 'GET', '/api/free-model-hub/status')
   check('GET /status ok structure', statusRes.status === 200 && statusRes.json?.ok === true

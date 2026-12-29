@@ -2,6 +2,15 @@
 
 本文件记录面向使用者的主要变更；每版的完整实现、调试与实测记录见 `docs/HANDOFF.md`。
 
+## 0.6.9 (2026-12-29)
+
+修复 TRAE（字节）`4011 access_rejected [U002]`，真实恢复可用：
+
+- **根因**：2026-12-26 起 TRAE CN 的旧 v3 接口（`/api/agent/v3/llm_utils_chat` 与 `/api/agent/v3/create_agent_task`）对第三方客户端普遍返回 `4011 access_rejected [U002]`；官方 3.4.44 客户端改用 `/api/agent/v5/generate`（计费域名 `api5-normal.mchost.guru`），请求体 AES-256-GCM 密封并带 `x-ide-version: 3.4.44` / `x-ide-version-code: 20261222` 等官方头。
+- **实现**：引入 MIT 许可的 v5 桥接实现（`vendor/channel-pack/v5bridge.mjs`、`agentv3.mjs`、`v5template.json`，来源与许可写入 `NOTICE.md` / `THIRD_PARTY_NOTICES.md`），在 `TraeAdapter.sendV5` 接入：自动构造密封 v5 请求、跟随官方 agent 循环（ToolSearch → DeferExecuteTool 自动桥接客户端工具）、多轮工具调用/续写、流式思考与正文、错误与空回复重试；v5 返回 404/405 或不可用时自动回落旧 v3 通道；`v5` 函数路由不匹配（`5900000`）时自动尝试 `solo_agent` 等通道；保留现有账号轮换/重试/计费逻辑。
+- **错误提示**：v5 与 v3 都被拒绝时才提示「TRAE 上游拒绝了当前请求——已自动尝试 v5 官方通道与旧通道仍被拒绝，请改用其他渠道模型」，不再误报密钥无效，也不再断言「账号绑定有效且积分未用完」。
+- **验证**：真实账号经本地网关 `account/trae/deepseek-v4.1-flash` 非流式 200 返回 `PONG`（约 3s）；`account/trae/glm-5.3` 流式 200 输出思考/正文；`account/trae/deepseek-v4.1-flash` 工具调用返回正确 `tool_calls`（`echo_tool`，参数 `{"text":"PONG"}`）；确定性自测 **144/144 通过**（新增 v5 密封往返 + 请求结构 2 条断言）；版本号三处 → 0.6.9；构建、安装并发布 GitHub v0.6.9、更新插件市场 PR。
+
 ## 0.6.8 (2026-12-29)
 
 免费线路模型精简（只保留 ≥100B 或未标注参数量的聊天模型）：

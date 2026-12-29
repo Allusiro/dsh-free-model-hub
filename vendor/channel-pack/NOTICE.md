@@ -25,6 +25,24 @@
 从安装它的 profile 的 `node_modules` 取；缺少时渠道包整体降级（`/summary.channels`
 报告 `state: "failed"` 与原因），免费车道不受影响。
 
+## TRAE CN v5 通道（0.6.9）
+
+2026-12-26 起 TRAE CN 的旧 v3 接口（`/api/agent/v3/llm_utils_chat` 与
+`/api/agent/v3/create_agent_task`）会对第三方客户端返回 `4011 access_rejected [U002]`，
+而官方 3.4.44 客户端改走 `api5-normal.mchost.guru/api/agent/v5/generate`。
+本插件在 `vendor/channel-pack/v5bridge.mjs`、`agentv3.mjs`、`v5template.json`
+引入 MIT 许可的 [@magpie-community/opencode-trae-auth](https://www.npmjs.com/package/@magpie-community/opencode-trae-auth)
+（0.2.102）的 v5 桥接实现，并在 `pack.js` 的 `TraeAdapter.sendV5` 接入：
+v5 请求体按官方客户端方式 AES-256-GCM 密封、带 `x-ide-version: 3.4.44` 等版本头，
+支持工具调用（ToolSearch → DeferExecuteTool）、流式输出、多轮续写与错误回落；
+v5 404/405 或不可用时回落到原 v3 通道。
+
+该包为 MIT；其中 `agentv3.mjs` 部分来自 MIT 的
+[shuishuipingan/trae2api-hub](https://github.com/shuishuipingan/trae2api-hub)，
+`v5bridge.mjs` 的工具协议提示词改写自 Apache-2.0 的
+[taylorpelisse/Trae-mouth](https://github.com/taylorpelisse/Trae-mouth)。
+完整许可见同目录 `THIRD_PARTY_NOTICES.md` 与 `LICENSES/Apache-2.0.txt`。
+
 ## 再构建
 
 直接从受版本管理的 `src/` 打包，不使用未入库的 `lib/`：
