@@ -18,6 +18,7 @@ import {
   shapeToolSurface,
   CANONICAL_SESSION_RE,
 } from '../vendor/opencode-client/client-core.js'
+import { isFreeModelAllowed } from './free-model-filter.js'
 
 export const OPENCODE_FREE_FALLBACK = [
   'deepseek-v4.1-flash-free',
@@ -71,7 +72,18 @@ export async function fetchOpenCodeModels(baseUrl, signal) {
   const ids = []
   for (const item of list) {
     const id = typeof item === 'string' ? item : (item?.id ?? item?.name)
-    if (isOpenCodeFreeModel(id)) ids.push(id)
+    if (!isOpenCodeFreeModel(id)) continue
+    if (!isFreeModelAllowed({
+      lane: 'opencode',
+      id,
+      name: typeof item === 'object' ? item?.name : undefined,
+      description: typeof item === 'object' ? item?.description : undefined,
+      canonicalId: typeof item === 'object' ? (item?.canonical_id ?? item?.canonicalId) : undefined,
+      type: typeof item === 'object' ? item?.type : undefined,
+      outputModalities: typeof item === 'object' ? item?.modalities?.output : undefined,
+      aliases: typeof item === 'object' && Array.isArray(item?.aliases) ? item.aliases : undefined,
+    })) continue
+    ids.push(id)
   }
   const unique = [...new Set(ids)]
   if (unique.includes(PREFERRED)) return [PREFERRED, ...unique.filter(id => id !== PREFERRED)]

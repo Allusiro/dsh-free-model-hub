@@ -391,7 +391,7 @@ window.__ModuleLoader__.load({
           h('h2', null, 'FreeModel Hub'),
           h('p', { className: 'fmh_sub' }, '本地 AI 模型聚合网关 · 免费线路自动降级 · 账号渠道 · BYOK 自定义模型')),
         h('div', { className: 'fmh_heroright' },
-          h('span', { className: 'fmh_ver' }, 'v0.6.7'),
+          h('span', { className: 'fmh_ver' }, 'v0.6.8'),
           h('span', { className: 'fmh_statuspill ' + (enabled ? 'on' : 'off') },
             h('span', { className: 'dot' }),
             enabled ? '运行中' : '已停用'),
@@ -473,10 +473,10 @@ window.__ModuleLoader__.load({
 
     // ── Lane card ────────────────────────────────────────────────────────────
     const LANE_META = {
-      opencode: { note: '免密 OpenCode 免费池（DeepSeek V4.1 Flash / GLM 5.3 Flash 等），复刻 参考实现 客户端指纹；按 IP 有免费额度，限流时自动降级' },
-      kilo: { note: '免密 Kilo AI Gateway，15 个 isFree 模型（Auto Free / Nemotron / Solar 等），约 100 次/小时/IP' },
-      freeai: { note: '免密 OpenAI 兼容线，14 个模型（Qwen / DeepSeek 等），支持流式与工具调用；每日有上限额' },
-      pollinations: { note: '免密匿名线（openai-fast），约 45 秒 1 次；上游已改为非流式并自动转 SSE，避免流式挂起' },
+      opencode: { note: '免密 OpenCode 免费池（DeepSeek V4.1 Flash / GLM 5.3 Flash 等），仅保留 ≥100B 前沿或未标注规模聊天模型；按 IP 有免费额度，限流时自动降级' },
+      kilo: { note: '免密 Kilo AI Gateway，仅保留 ≥100B 或未标注规模的前沿免费模型（Auto Free / INTELLECT-4 / Nemotron Super VL 等），已过滤 <100B 小模型；约 100 次/小时/IP' },
+      freeai: { note: '免密 OpenAI 兼容线；上游当前全部为 Qwen4 35B（<100B），已过滤为空，不再展示模型' },
+      pollinations: { note: '免密匿名线；上游当前仅 30B Nemotron 3.5 Lightning（openai-fast 等别名），已过滤为空；上游非流式自动转 SSE' },
     }
     function laneTone(status) {
       if (status === 'ready') return 'ok'
@@ -522,7 +522,7 @@ window.__ModuleLoader__.load({
                 h(Btn, { mini: true, primary: true, onClick: () => onSaveUrl(lane.id, urlDraft) }, '保存'),
                 h(Btn, { mini: true, ghost: true, onClick: () => setEditingUrl(false) }, '取消')))
           : null,
-        h('div', { className: 'fmh_note' }, '自动降级顺序：Kilo → OpenCode 免费 → Free.ai → Pollinations（按启用线路自动跳过）'))
+        h('div', { className: 'fmh_note' }, '自动降级顺序：Kilo → OpenCode 免费（Free.ai / Pollinations 当前无 ≥100B 模型，自动跳过）'))
     }
 
     // ── Provider card ────────────────────────────────────────────────────────
@@ -748,7 +748,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'fmh_card' },
           h('h3', null, '关于'),
           h('div', { className: 'fmh_about' },
-            h('div', null, 'FreeModel Hub v0.6.7'),
+            h('div', null, 'FreeModel Hub v0.6.8'),
             h('div', null, '适配 DeepSeek Harness 0.3.0-rc.4 及更高版本'),
             h('div', null, '本地 AI 模型聚合网关 · 免费线路自动降级 · 账号渠道 · BYOK 自定义模型'))))
     }

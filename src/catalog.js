@@ -6,6 +6,7 @@
 
 import { LANE_IDS, laneEnabled } from './lanes.js'
 import { parseAccountModelId } from './account-providers.js'
+import { isFreeModelIdAllowed } from './free-model-filter.js'
 
 /**
  * 保守默认容量（未知模型 / 免费线路 / BYOK 用）。
@@ -33,7 +34,9 @@ export function normalizeCatalog(raw) {
     for (const id of LANE_IDS) {
       const lane = raw.lanes?.[id]
       out.lanes[id] = {
-        models: Array.isArray(lane?.models) ? lane.models.filter(m => typeof m === 'string' && m) : [],
+        models: Array.isArray(lane?.models)
+          ? lane.models.filter(m => typeof m === 'string' && m && isFreeModelIdAllowed(id, m))
+          : [],
         updatedAt: Number(lane?.updatedAt) || 0,
         error: lane?.error ? String(lane.error) : null,
       }
@@ -120,7 +123,7 @@ export function autoChain(settings, catalog) {
   }
   for (const laneId of AUTO_ORDER) {
     if (!LANE_IDS.includes(laneId) || !laneEnabled(settings, laneId)) continue
-    const models = catalog?.lanes?.[laneId]?.models ?? []
+    const models = (catalog?.lanes?.[laneId]?.models ?? []).filter(m => typeof m === 'string' && isFreeModelIdAllowed(laneId, m))
     if (models.length === 0) continue
     const first = preferred[laneId] && models.includes(preferred[laneId]) ? preferred[laneId] : models[0]
     chain.push({ kind: 'lane', lane: laneId, upstreamModel: first })
@@ -143,7 +146,7 @@ export function visibleModelRows(settings, catalog, accountRows = []) {
   }
   for (const laneId of LANE_IDS) {
     if (!laneEnabled(settings, laneId)) continue
-    const models = catalog?.lanes?.[laneId]?.models ?? []
+    const models = (catalog?.lanes?.[laneId]?.models ?? []).filter(m => typeof m === 'string' && isFreeModelIdAllowed(laneId, m))
     for (const model of models) {
       rows.push({
         id: `${laneId}/${model}`, name: model, lane: laneId, upstreamModel: model,

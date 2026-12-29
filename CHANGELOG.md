@@ -2,6 +2,20 @@
 
 本文件记录面向使用者的主要变更；每版的完整实现、调试与实测记录见 `docs/HANDOFF.md`。
 
+## 0.6.8 (2026-12-29)
+
+免费线路模型精简（只保留 ≥100B 或未标注参数量的聊天模型）：
+
+- 新增 `src/free-model-filter.js`：统一解析模型 id / 名称 / canonical_id / 描述里的参数量（如 `34B total`、`39.8B`、`120B-a12b`、`Qwen4 35B`、`qwen7b`），去掉小于 100B 的小模型；非聊天模型（`decision`、tool-call-only 等）也一并过滤；未标注参数量的前沿模型与 router（`auto`、`kilo-auto/free`、`openrouter/free`）保留。
+- 四条免费线路目录实时过滤：
+  - **OpenCode**：10 → 7（去掉 `nemotron-3.5-lightning-free` 30B、`flint-v1.1-free` 39.8B、非聊天 `jev-1.13-free`；保留 `deepseek-v4.1-flash-free`、`big-pickle`、`mimo-v2.6-flash-free`、`iceman-free`、`nemotron-3.5-super-vl-free` 120B、`hy4-flash-free`、`muse-ember-1.1-free`）。
+  - **Kilo**：14 → 7（去掉 `upstage/solar-mini-4-5-free` 34B、`recursive/flint-v1.1:free` 39.8B、`~recursive/flint-latest:free`、`liquid/lfm-3-1.7b:free` 1.7B、`nvidia/nemotron-3.5-lightning:free` 30B、`nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free` 30B、`scaledown/toolcall:free` 非聊天；保留 `kilo-auto/free`、`prime-intellect/intellect-4:free` 284B、`particle-ai/particle-1:free`、`nvidia/nemotron-3.5-super-vl:free` 120B、`openrouter/free`、`reflection/beam-contributor`、`stealth/glyph-cluster`）。
+  - **Free.ai**：14 → 0（上游全部为 Qwen4 35B / Qwen4 35B Thinking，<100B，整条线路不再展示模型）。
+  - **Pollinations**：5 → 0（上游仅 Nemotron 3.5 Lightning 30B 的别名，整条线路不再展示模型）。
+  - 当前免费线路模型从 **44 个 + auto = 45** 精简为 **14 个 + auto = 15**；`auto` 降级链自动跳过空线路，实际为 Kilo → OpenCode 免费。
+- 缓存与兜底：`src/catalog.js` 的 `normalizeCatalog`、`autoChain`、`visibleModelRows` 都会再次过滤旧 `catalog.json` 缓存里的已知小模型；静态兜底列表与 `opencode-lane.js` 动态抓取也走同一过滤规则，升级后首次启动刷新即可看到干净列表；`LANE_META` 与设置页线路说明同步更新。
+- 自测新增 2 条确定性过滤断言（共 **142/142 通过**）；live 探针改为 Kilo / OpenCode / auto（**8/10** 有输出，2 个 live miss 为上游波动）；文档、版本号三处 → 0.6.8；构建安装并发布 GitHub v0.6.8、更新插件市场。
+
 ## 0.6.7 (2026-12-29)
 
 多账号体验升级：

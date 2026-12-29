@@ -1,7 +1,7 @@
 # FreeModel Hub · 插件详情
 
 > 本地 AI 模型聚合网关 —— 在 DeepSeek Harness（DSH）里一键接入免费线路、账号渠道、每日签到 / 免费 API 扩展渠道与自定义的 OpenAI 兼容模型。
-> 版本 **0.6.7** · 适配 DSH 0.3.0-rc.4 及更高版本（`engines.dsh: >=0.3.0-rc.4`） · 纯 JavaScript（ESM），无 npm 运行时依赖，无构建步骤；内置 `vendor/channel-pack/`（来自 第三方组件 3.1.2，MIT；`pack.js` 中 3 处常量字面量做了运行时等价编码）与 `vendor/model-gateway/`（适配自 `dsh-connect-model-gateway` 0.16.1，MIT，见 `NOTICE.md`）；`src/token-saver.js` / `src/local-optimize.js` 与 `vendor/opencode-client/client-core.js`（OpenCode 免费车道请求指纹）基于第三方 MIT 组件（MIT；RTK Apache-2.0，见 `vendor/opencode-client/NOTICE.md`）；许可 MIT。
+> 版本 **0.6.8** · 适配 DSH 0.3.0-rc.4 及更高版本（`engines.dsh: >=0.3.0-rc.4`） · 纯 JavaScript（ESM），无 npm 运行时依赖，无构建步骤；内置 `vendor/channel-pack/`（来自 第三方组件 3.1.2，MIT；`pack.js` 中 3 处常量字面量做了运行时等价编码）与 `vendor/model-gateway/`（适配自 `dsh-connect-model-gateway` 0.16.1，MIT，见 `NOTICE.md`）；`src/token-saver.js` / `src/local-optimize.js` 与 `vendor/opencode-client/client-core.js`（OpenCode 免费车道请求指纹）基于第三方 MIT 组件（MIT；RTK Apache-2.0，见 `vendor/opencode-client/NOTICE.md`）；许可 MIT。
 > 安装/迁移/验证边界见 [交接文档 HANDOFF.md](HANDOFF.md)，发布到 GitHub / 插件市场的步骤见 [RELEASING.md](../RELEASING.md)。本版已真实写入 DSH 并激活，真实本地网关与账号渠道对话已验证；扩展渠道已完成 mock 端到端与 UI 冒烟，ModelScope / Meoo 已用真实账号验证目录与流式对话，其余渠道真实登录 / 余额 / 签到 / 对话待用户登录或提供凭据后 live 验证；DSH 原生桌面界面、无 上游客户端 的干净环境安装与真实第三方 BYOK 尚未人工验收。
 > 0.3.0 变更：账号渠道补齐 第三方组件 的全部外围管理能力（排序、重置限流、重测、备份、用量徽标、自动签到、Loomy 永久锁/新手奖励/短信验证码登录、TRAE 超长上下文、失效模型清理、批量模型开关、provider 排序、channel-pack 网关开关、签到状态、积分余额、Cline 订阅额度与请求记录、Token 用量账本、徽标偏好），全部暴露在「账号渠道」面板上。
 > 0.3.1 修复：真实 DSH 里「账号渠道」提示「未获取到宿主 connection 服务」、无法添加账号。根因是宿主渲染 `settings.section` 插槽时**不会**给渲染 props 注入插件上下文 `ctx`，0.3.0 从 `props.ctx` 读 `connection` 永远为空；0.3.1 改为与 第三方组件 一致——注册插槽时把 `apply(ctx)` 的插件上下文显式传入面板，并通过 `ctx.connection` / `ctx.get('connection')` 读取，且每 500ms 复查一次（服务晚到或断线重连替换 transport 后自动恢复）。
@@ -15,6 +15,8 @@
 > 0.4.1 变更（修复扩展渠道登录后模型不进入 DSH 模型选择器）：DSH 按 provider 缓存模型目录，只有收到 `llm/models-updated(provider)` 才会重新拉取 `listModels()`；0.4.0 在登录/保存凭据/启停/移除后只更新了插件目录与本地网关，没有通知宿主。0.4.1 `accounts.js` 在账号渠道与扩展渠道模型签名变化时回调 `onModelsUpdated`，`index.js` 发出 `llm/models-updated('free-model-hub')`，DSH 模型选择器自动出现/移除模型，无需重开页面或重载插件。确定性自测 **101/101**（新增 3 项刷新断言），真实 ModelScope 目录（108 个模型）已同步到 `/v1/models`；部分 ModelScope 模型可能受魔粒额度、限流或上游未开 provider 影响返回 400/409/429，以官方实时状态为准。
 > 0.4.2 变更（修复扩展渠道模型在 DSH 选择器里认不出 / 搜不到）：真实宿主诊断确认 `ctx.llm.listModels('free-model-hub')` 已返回全部模型且逐个 `resolveModelInfo` 通过，`llm/models-updated` 也能触发客户端刷新；真正的问题是 DSH 模型选择器把同一 provider 的模型平铺展示、只显示模型 `name`，而扩展渠道模型名此前只有 `Qwen3.8-Flash`、`Qwen/Qwen3-...` 这类原始名，没有平台名。0.4.2 给所有账号渠道模型（共享 10 渠道 + 扩展 7 渠道）展示名统一加平台前缀（如 `秒悟 Meoo · Qwen3.8-Flash`、`魔搭 ModelScope · Qwen3-235B-A22B-Instruct`），模型 `description` 同步带平台名；模型 ID 与路由不变。另加固 `scheduleRefresh()`，并新增需网关 Key 的只读诊断接口 `GET /v1/diagnostics/catalog`。确定性自测 **104/104** + live **12/12**，UI 冒烟 **225/225**。
 > 0.4.3 变更（修复 Meoo 目录含不可用模型 + 扩展渠道瞬时过载自动重试）：秒悟 Meoo 适配器此前用官网全量富目录覆盖账号网关 `/models` 的真实支持列表，导致 `bigmodel/glm-5.3`、`moonshot/kimi-*`、`MiniMax/*` 等未开通模型暴露给 DSH 并返回 HTTP 400「当前仅支持配置模型…」。0.4.3 改为**以网关 `/models` 为权威**（本机账号实际支持 5 个模型：`qwen3.8-flash`、`qwen4-max`、`qwen3.8-max`、`deepseek-v4.1-flash-1017`、`deepseek-v4-pro-0813`），官网富目录仅按 id 合并展示名/上下文/价格徽标等元数据；扩展状态升级到 v2 并自动迁移，清空旧 Meoo 缓存并在启动时强制重新同步。所有扩展渠道流式请求在尚未输出任何内容前，对 408/425/429/5xx 或 `Throttling.ServiceOverloaded`、`rate limit`、`overloaded`、上游超时/连接失败等瞬时错误自动重试最多 2 次（优先 `Retry-After`，否则 1s、2s 递增；已输出内容后不重放；响应取消立即停止），重试用尽给出带「已自动重试 2 次仍失败」的中文错误；Meoo 命中「当前仅支持配置模型 / MODEL_NOT_SUPPORTED」时自动后台刷新目录并提示重新选择可用模型。确定性自测 **106/106** + live **12/12**，UI 冒烟 **225/225**；本机真实账号同步后 `/v1/models` 为 **168** 条（Meoo 5 条）。
+
+> 0.6.8 变更（免费线路只保留 ≥100B 或未标注规模的聊天模型）：新增 `src/free-model-filter.js`，解析模型 id / name / canonical_id / 描述里的参数量（取最大值作为总参数，如 `120B-a12b`、`Qwen4 35B`、`7b`），过滤 <100B 小模型、非聊天模型（`decision`、tool-only 等）；`lanes.js`、`opencode-lane.js` 的动态抓取与静态兜底、`catalog.js` 的 `normalizeCatalog` / `autoChain` / `visibleModelRows`（兼容旧缓存）统一接入。实时目录实测：OpenCode 10 → 7（保留 `deepseek-v4.1-flash-free`、`big-pickle`、`mimo-v2.6-flash-free`、`iceman-free`、`nemotron-3.5-super-vl-free` 120B、`hy4-flash-free`、`muse-ember-1.1-free`；去掉 30B/39.8B/非聊天）；Kilo 14 → 7（保留 `kilo-auto/free`、`intellect-4:free` 284B、`particle-1:free`、`nemotron-3.5-super-vl:free` 120B、`openrouter/free`、`beam-contributor`、`glyph-cluster`；去掉 1.7B/30B/34B/39.8B/非聊天）；Free.ai 14 → 0（全部 Qwen4 35B）；Pollinations 5 → 0（仅 30B Nemotron 3.5 Lightning 别名）。免费线路可见模型从 44 + auto = 45 精简为 14 + auto = 15，`auto` 实际为 Kilo → OpenCode；自测确定性 **142/142** 通过（新增 2 条过滤断言）、live 探针 8/10 有输出；版本三处 0.6.8，已构建、安装并发布 GitHub v0.6.8、更新插件市场。
 
 > 0.6.7 变更（多账号总积分汇总 + 首选账号优先 + 失败自动换号）：同一渠道登录多个账号时，各账号的余额仍独立查询与显示，但渠道卡片的总积分改为所有可用账号合计（如「总积分 / 总魔粒 / 总智点」并标注「共 N 个账号合计」），已停用/过期/已退出账号不计入；默认优先使用第一个登录账号（新增账号不抢首选，可手动「设为首选」），首选账号遇到 429/限流/额度不足、401 鉴权失效、403、5xx/超时、空响应、流内 SSE error 或模型不支持且尚未输出内容时，自动切换到下一个可用账号并给异常账号加冷却，卡片标记「冷却中」，后续请求自动跳过，冷却结束后恢复；已输出文字/思考/工具调用后不重放，避免重复回答。单账号维持原有最多 3 次重试。共享账号渠道（TRAE/Qoder 等）维持原有逐账号余额求和与 `account.reorder` 顺序/适配器内 `nextAccount` 换号。隔离自测 **140/140** 通过（新增多账号总积分、429 自动换号、冷却跳过 3 条）；0.6.7 已构建、安装并发布 GitHub v0.6.7，插件市场索引同步更新。
 >
@@ -47,7 +49,7 @@ FreeModel Hub 是面向 DeepSeek Harness 的 LLM provider 插件，仿照已安�
 
 - **账号渠道（0.2.0 接入 / 0.3.0 补齐 / 0.3.1 修复宿主连接 / 0.3.3 外观提供 3.1.2 / 0.3.4 积分显示与一键签到 / 0.3.7 模型倍率）**：10 个渠道——LobsterAI（有道）、Qoder、Qoder 中国版（阿里）、TRAE（字节）、Cline、Loomy（讯飞，微信扫码或**短信验证码登录**）、Raccoon（商汤）、MiniMax Code、ZCode（智谱，可选 bigmodel/zai 站点）、Gemini（Google，可粘贴回调链接）。浏览器登录后模型以 `account/<渠道>/<模型>` 出现在 DSH 模型选择器与本地网关，例如 `account/loomy/deepseek-v4.1-flash-1214`。支持账号增删启停/刷新/测试/排序/重置限流/重测限流、模型逐个或批量禁用、失效模型清理、渠道开关与排序、领取每日积分、**卡片实时积分/余额汇总与账号行余额/今日已领徽标**、**一键签到（全部已登录渠道）**、签到状态、积分余额、用量徽标、自动签到、新手奖励、Loomy 永久锁、TRAE 超长上下文、Cline 订阅额度与请求记录、账号备份导出/导入、channel-pack 本机网关开关、Token 用量账本；**0.3.7 起模型行显示渠道官方目录倍率徽标（`倍率 xN` / 折扣 `倍率 x原价→x现价` / `倍率 x原价→免费` / `免费`），按倍率从低到高排序，未下发倍率的模型显示 `倍率未知`，Qoder 静态快照带 `快照参考` 徽标与 上游客户端 原文来源/刷新不可用说明**。详见下文「账号渠道说明」。
 - **扩展渠道（0.4.0 新增，0.6.3 精简为 5 个，每日签到 / 免费 API）**：当前 5 个渠道——魔搭 ModelScope（API Key；实时魔粒余额 + 一键签到）、Cloudflare Workers AI（Account ID + API Token）、秒悟 Meoo（OAuth / `meoo_ak_` Key）、WorkBuddy（客户端凭据或浏览器登录）、WPS 灵犀（浏览器登录）。0.6.3 已移除无法稳定登录 / 登录后不可用的豆包与商汤小浣熊。每个渠道卡片有官方图标、连接状态、账号 / 模型计数、余额 / 额度说明、渠道开关、登录盒或 API Key 表单、检查到账 / 一键签到、官网入口、账号与模型详情；账号行可看余额、设为当前、移除；模型列表带上下文 / 计费方式徽标并按倍率排序。一键签到合并扩展渠道；扩展渠道不依赖宿主 `connection` 服务，共享渠道不可用时仍可工作。详见下文「扩展渠道说明」。
-- **免费线路聚合（0.6.1 实测版，0.6.2/0.6.3 沿用，全部免密）**：模型可选 `auto`（Kilo → OpenCode 免费 → Free.ai → Pollinations，首字节前失败才切换）；也可固定选 `opencode/<model>`、`kilo/<model>`、`freeai/<model>`、`pollinations/<model>`。四条线目录共 44 个模型（OpenCode 10 / Kilo 15 / Free.ai 14 / Pollinations 5）+ `auto` = 45；上游限流时如实失败并自动降级。0.3.6 起本插件所有免费/BYOK/扩展账号模型对外声明 `contextWindow` 至少 131072，避免 DSH compaction 预留 4096+65536 后无压力预算。
+- **免费线路聚合（0.6.8 实测版，全部免密）**：模型可选 `auto`（Kilo → OpenCode 免费，Free.ai / Pollinations 当前无 ≥100B 模型自动跳过，首字节前失败才切换）；也可固定选 `opencode/<model>`、`kilo/<model>`。免费线路当前可见 14 个模型（OpenCode 7 / Kilo 7 / Free.ai 0 / Pollinations 0）+ `auto` = 15（过滤前为 44 + auto = 45）；所有免费线路均按「≥100B 或未标注参数量聊天模型」规则过滤，<100B 小模型与非聊天模型不展示，旧缓存也会在读取时过滤。上游限流时如实失败并自动降级。0.3.6 起本插件所有免费/BYOK/扩展账号模型对外声明 `contextWindow` 至少 131072，避免 DSH compaction 预留 4096+65536 后无压力预算。
 - **本地 OpenAI 兼容网关**：默认 `http://127.0.0.1:18999/v1`，仅本机回环监听；支持 `GET /v1/models` 与 `POST /v1/chat/completions`（流式 SSE / 非流式），Bearer API Key 自动生成。`GET /health` 免鉴权，但只返回运行状态/地址/端口，**不包含任何密钥或密钥片段**；含网关密钥、用于面板复制的完整状态仅由 DSH Cookie 鉴权的管理 API 返回。
 - **BYOK 自定义模型（按源码设计，真实 UI 与第三方服务尚未验收）**：用于接入 OpenAI 兼容服务（如 DeepSeek / OpenAI / OpenRouter / 硅基流动 / Ollama 等），设计支持测试连接、启用/禁用、编辑与删除；Key 仅存本机，界面打码、不经 API 回传。
 - **省 Token（0.5.0 内置）**：设置页「省 Token」页提供总开关、节省统计（压缩前/后/节省字节、块数、统计调用、提示词注入、比例进度条与口径说明）、提示词压缩（Caveman 7 档 / Ponytail 4 档，默认关闭）、RTK 工具输出压缩、五类本地应答（额度探测 / 命令前缀 / 会话标题 / 建议模式 / 文件路径提取）；在请求离开本机前生效，覆盖免费线路、BYOK、扩展渠道与共享账号渠道，统计只写本机 `stats.json`。详见下文「省 Token」。
@@ -59,17 +61,17 @@ FreeModel Hub 是面向 DeepSeek Harness 的 LLM provider 插件，仿照已安�
 
 1. 模型选择器里选定 `provider=free-model-hub` 与模型 ID（如 `auto`、`account/loomy/deepseek-v4.1-flash-1214`）。
 2. Host 入口的 adapter 把请求交给内置路由层（与本地网关共用同一套路由/降级/统计），按模型 ID 路由：
-   - `auto`：先走 Kilo，遇 429/超时/故障自动冷却并依次降级到 OpenCode 免费 → Free.ai → Pollinations（仅在尚未向客户端产出任何内容前切换；已开始的回答不中断重发）；
-   - `opencode/*` / `freeai/*` / `kilo/*` / `pollinations/*`：固定走对应免费线路；
+   - `auto`：先走 Kilo，遇 429/超时/故障自动冷却并依次降级到 OpenCode 免费（Free.ai / Pollinations 当前模型数为 0 自动跳过；仅在尚未向客户端产出任何内容前切换；已开始的回答不中断重发）；
+   - `opencode/*` / `kilo/*`：固定走对应免费线路（`freeai/*` 与 `pollinations/*` 当前被 ≥100B 过滤为空，不展示模型）；
    - `byok/*`：走你在面板配置的自定义服务；
    - `account/<渠道>/<model>`：交给账号渠道桥（`src/account-chat.js`）。10 个共享渠道把消息/工具/推理强度等转成 DSH GenerateOptions 后调用宿主 `llm.stream`（由 channel-pack 注册的渠道 provider 选号、续期、限流换号并转发）；5 个扩展渠道（`extended.hasProvider`）直接委托 `extended-accounts.js`：用账号凭据直连 OpenAI 兼容上游（ModelScope / Cloudflare），或经插件自带的本地 shim（WorkBuddy / Lingxi / Meoo）转发；两条路径都把结果转回 FreeModel Hub 事件（text / reasoning / tool-delta / usage / done / error）。
-3. 对外暴露的模型 ID 带线路前缀或 provider 前缀；真正发往上游时使用上游真实模型名（如 `auto`、`deepseek-v4.1-flash-free`、`kilo-auto/free`、`openai-fast`、`deepseek-v4.1-flash-1214`、`Qwen/Qwen3-...`、`@cf/meta/llama-3.1-8b-instruct`），不会把 `opencode/deepseek-v4.1-flash-free`、`freeai/auto`、`account/loomy/...`、`account/modelscope/...`、`account/cloudflare/...` 这类前缀 ID 原样发给上游。
+3. 对外暴露的模型 ID 带线路前缀或 provider 前缀；真正发往上游时使用上游真实模型名（如 `auto`、`deepseek-v4.1-flash-free`、`kilo-auto/free`、`deepseek-v4.1-flash-1214`、`Qwen/Qwen3-...`、`@cf/meta/llama-3.1-8b-instruct`），不会把 `opencode/deepseek-v4.1-flash-free`、`kilo/kilo-auto/free`、`account/loomy/...`、`account/modelscope/...`、`account/cloudflare/...` 这类前缀 ID 原样发给上游。
 4. 本地网关 `127.0.0.1:18999/v1` 是另一入口（给 curl/脚本/其它 OpenAI 兼容工具用）：Bearer Key 校验后走同一套路由。DSH 会话不经过这个 HTTP 网关，而是进程内直接调用 adapter；共享账号渠道再经宿主 `llm.stream` 回到 channel-pack provider，扩展渠道则由插件运行时直连上游或本地 shim。
 5. 省 Token（0.5.0）：确认路由后、发出上游请求前，先尝试五类本地应答（命中则直接本机返回，不上游）；再按设置对消息做 RTK 工具输出压缩与系统提示注入（Caveman / Ponytail），并把实际压缩字节写入 `stats.json.savings`。共享账号渠道是克隆 DSH 消息后再处理，不修改调用方原始请求。
 
 ## 快速开始
 
-1. 安装插件：任选一种——dsh-market 搜索 `FreeModel Hub` 一键安装；或下载 GitHub Release 的 `dist/dsh-free-model-hub-0.6.7.tgz` 用 DSH 插件管理器安装本地包；或在 DSH「插件 → 发现 → 索引源」添加作者发布的索引 URL（见 [RELEASING.md](../RELEASING.md) 与 README）。管理器应返回 `application: applied`，条目 `fiberPhase: active`；通常无需重启 DSH（以管理器的实际响应为准；设置页未出现时刷新页面）。
+1. 安装插件：任选一种——dsh-market 搜索 `FreeModel Hub` 一键安装；或下载 GitHub Release 的 `dist/dsh-free-model-hub-0.6.8.tgz` 用 DSH 插件管理器安装本地包；或在 DSH「插件 → 发现 → 索引源」添加作者发布的索引 URL（见 [RELEASING.md](../RELEASING.md) 与 README）。管理器应返回 `application: applied`，条目 `fiberPhase: active`；通常无需重启 DSH（以管理器的实际响应为准；设置页未出现时刷新页面）。
 2. 在「概览」页复制自动生成的网关 API Key（仅首次启动生成一次；界面可显示/隐藏、复制，当前版本不提供重新生成接口）。
 3. （可选）进入「账号渠道」页登录平台账号：点某渠道的「添加账号」→ 在新窗口完成浏览器登录（Gemini 需把回调链接粘回面板，Loomy 为微信扫码或改用短信验证码登录，ZCode 先选站点）；登录成功后账号自动出现在卡片里并展开。
 4. （可选）在「账号渠道」页下方「每日签到 / 免费 API 渠道」区块配置 5 个扩展渠道：ModelScope 填写访问令牌；Cloudflare 填写 Account ID + API Token；Meoo 填 `meoo_ak_` Key 或浏览器登录；WorkBuddy / 灵犀点击「登录账号」在打开的浏览器完成登录/扫码；随后可查看余额、模型列表、执行「检查到账」或「一键签到」（魔搭可实时显示魔粒余额并一键签到）。
@@ -77,11 +79,11 @@ FreeModel Hub 是面向 DeepSeek Harness 的 LLM provider 插件，仿照已安�
 
    | 模型 ID | 说明 |
    | --- | --- |
-   | `auto` | 自动免费降级：Kilo → OpenCode 免费 → Free.ai → Pollinations；四条都限流/失败时如实汇总报错 |
-   | `opencode/<model>` | OpenCode 免密免费池（推荐 `opencode/deepseek-v4.1-flash-free`；另有 `glm-5.3-flash-free`、`mimo-v2.6-flash-free`、`big-pickle` 等共 10 个；实现 客户端指纹） |
-   | `freeai/<model>` | Free.ai 免密线路（推荐 `freeai/auto`；另有 `auto-coding` / `auto-reasoning` / `qwen3-8b` / `mistral` / `deepseek-r1` 等共 14 个） |
-   | `kilo/<model>` | Kilo 免密免费模型池（推荐 `kilo/kilo-auto/free`；另有 `upstage/solar-mini-4-5-free`、Nemotron / Flint 等共 15 个） |
-   | `pollinations/<model>` | Pollinations 匿名线路（`pollinations/openai-fast` 及别名；约 45 秒 1 次） |
+   | `auto` | 自动免费降级：Kilo → OpenCode 免费（Free.ai / Pollinations 当前无 ≥100B 模型自动跳过）；都限流/失败时如实汇总报错 |
+   | `opencode/<model>` | OpenCode 免密免费池（≥100B 或未标注规模聊天模型，共 7 个：`deepseek-v4.1-flash-free`、`big-pickle`、`mimo-v2.6-flash-free`、`iceman-free`、`nemotron-3.5-super-vl-free`（120B）、`hy4-flash-free`、`muse-ember-1.1-free`；实现 客户端指纹） |
+   | `kilo/<model>` | Kilo 免密免费模型池（≥100B 或未标注规模聊天模型，共 7 个：`kilo-auto/free`、`prime-intellect/intellect-4:free`（284B）、`particle-ai/particle-1:free`、`nvidia/nemotron-3.5-super-vl:free`（120B）、`openrouter/free`、`reflection/beam-contributor`、`stealth/glyph-cluster`） |
+   | `freeai/<model>` | Free.ai 当前上游全部为 Qwen4 35B（<100B），按规则过滤为空，不展示模型 |
+   | `pollinations/<model>` | Pollinations 当前上游仅 30B Nemotron 3.5 Lightning 及别名，按规则过滤为空，不展示模型 |
    | `byok/<providerId>/<model>` | 你在「自定义模型」里配置的服务 |
    | `account/<渠道>/<model>` | 共享账号渠道（如 `account/loomy/deepseek-v4.1-flash-1214`）或扩展渠道（如 `account/modelscope/Qwen/Qwen3-...`、`account/cloudflare/@cf/meta/llama-3.1-8b-instruct`）；需先登录账号 / 保存凭据且渠道未关闭 |
 
@@ -165,13 +167,13 @@ FreeModel Hub 是面向 DeepSeek Harness 的 LLM provider 插件，仿照已安�
 
 ## 免费线路说明
 
-四条线路全部免密（无需 API Key），默认全部开启；在设置页「免费线路」可逐条开关、查看状态/模型数、修改 Base URL。每轮刷新目录失败时会保留静态兜底模型（状态栏会记录错误信息）。
+四条线路全部免密（无需 API Key），默认全部开启；在设置页「免费线路」可逐条开关、查看状态/模型数、修改 Base URL。所有免费线路均只保留 ≥100B 或未标注参数量的聊天模型（<100B 与非聊天模型过滤，见 `src/free-model-filter.js`）；每轮刷新目录失败时保留已过滤的静态兜底模型（Free.ai / Pollinations 当前兜底为空），状态栏会记录错误信息。
 
-- **Free.ai**（`https://api.free.ai/v1`，模型 ID 前缀 `freeai/`）：OpenAI 兼容免密线，本轮列表 14 个模型（`auto`、`auto-coding`、`auto-reasoning`、`auto-fast`、`auto-chat`、`qwen7b`、`qwen3-8b`、`qwen-coder`、`qwen3-coder`、`mistral`、`qwen-vl`、`qwen25-vl`、`deepseek-r1`、`deepseek-r1-7b`）。实测非流式/流式均正常（约 0.4–1.3s），工具调用返回 `tool_calls`，作为 `auto` 首选与推荐线路。
-- **Kilo AI Gateway**（`https://ai-gateway.kilo.ai/api/v1`，模型 ID 前缀 `kilo/`）：免密，仅暴露 listing 中 `isFree === true` 的 15 个模型（`kilo-auto/free`、`upstage/solar-mini-4-5-free`、`prime-intellect/intellect-4:free`、`recursive/flint-v1.1:free`、`nvidia/nemotron-3.5-*` 等）；约 100 次/小时/IP；实测流式与非流式正常、工具调用正常。请求需带 `user-agent: reference-impl`、`http-referer: https://kilo.ai/`、`x-title: FreeModel Hub`。
-- **OVHcloud AI Endpoints**（`https://oai.endpoints.kepler.ai.cloud.ovh.net/v1`，模型 ID 前缀 `ovh/`）：免密开源模型端点，列表 33 个条目，自动过滤 embedding / TTS / Whisper / 图像 / 审核等非聊天模型后保留 16 个（`Qwen3.8-27B`、`Mistral-Small-3.2-24B-Instruct-2506`、`Meta-Llama-3_3-70B-Instruct`、`gemma-4-26b-a4b`、`DeepSeek-V4.1-Flash-1017`、`gpt-oss-120b/20b`、`Qwen3.6-27B`、`qwen3.6-35b-a3b`、`Qwen3.5-397B-A17B`、`Qwen3.5-9B`、`nemotron3-nano-30b`、`laguna-xs-2.1`、`nemotron3-omni-30b` 等）。**每模型约 2 次/分钟/IP**（短时间重复调用会 429，插件冷却 30–60 秒）；实测非流式/流式与工具调用均可用，非聊天模型已过滤。
-- **Pollinations**（`https://text.pollinations.ai`，模型 ID 前缀 `pollinations/`）：匿名 `openai-fast` 及别名共 5 个；匿名限额约 45 秒 1 次。**匿名流式请求会挂起（30s+ 无首字节）**，0.3.5 起请求上游时强制 `stream:false`，下游 `streamUpstreamChat` 对整段 JSON 走 `jsonToEvents` 转 SSE，因此 DSH 里选择该模型仍可正常流式显示。
-- **OpenCode 已移除**：本机出口 IP 对 OpenCode 免费模型长期返回 `429 FreeUsageLimitError`（免费额度用尽），已从 `LANE_IDS`、模型目录、线路页与 `auto` 链中移除；`src/client-core.js` 作为历史协议实现保留但不再被线路引用。
+- **OpenCode 免费**（`https://opencode.ai/inference/openai/v1/chat/completions`，模型 ID 前缀 `opencode/`）：免密直连车道（官方系统提示词 + 工具名映射 + v2 客户端指纹）；过滤后保留 7 个 ≥100B 或未标注规模聊天模型（`deepseek-v4.1-flash-free`、`big-pickle`、`mimo-v2.6-flash-free`、`iceman-free`、`nemotron-3.5-super-vl-free`、`hy4-flash-free`、`muse-ember-1.1-free`）；按出口 IP 有免费额度，429 `FreeUsageLimitError` 时冷却并降级。
+- **Kilo AI Gateway**（`https://ai-gateway.kilo.ai/api/v1`，模型 ID 前缀 `kilo/`）：免密，仅暴露 listing 中 `isFree === true` 且通过 ≥100B / 聊天过滤的 7 个模型（`kilo-auto/free`、`prime-intellect/intellect-4:free` 284B、`particle-ai/particle-1:free`、`nvidia/nemotron-3.5-super-vl:free` 120B、`openrouter/free`、`reflection/beam-contributor`、`stealth/glyph-cluster`）；约 100 次/小时/IP；实测流式与非流式正常、工具调用正常。请求需带 `user-agent: reference-impl`、`http-referer: https://kilo.ai/`、`x-title: FreeModel Hub`。
+- **Free.ai**（`https://api.free.ai/v1`，模型 ID 前缀 `freeai/`）：上游当前 14 个条目全部为 `Qwen4 35B` / `Qwen4 35B Thinking`（35B < 100B），按规则过滤后模型数为 0；线路保持开启但不再展示模型，`auto` 自动跳过。
+- **Pollinations**（`https://text.pollinations.ai`，模型 ID 前缀 `pollinations/`）：上游当前仅 `openai-fast` 及别名（`openai` / `gpt-oss` / `gpt-oss-20b` / `ovh-reasoning`），描述为 Nemotron 3.5 Lightning 30B，按规则过滤后模型数为 0；上游非流式策略与 JSON→SSE 兼容保留。
+- 注：OVHcloud 因匿名提示词上限 1000 字符在 0.6.1 已移除。
 
 ## BYOK 配置说明
 
@@ -238,7 +240,7 @@ FreeModel Hub 自己的数据在 `%USERPROFILE%\.dsh\free-model-hub\`（受 `DSH
 
 ## 常见问题
 
-- **遇到 429 / 免费线路失败**：先核对失败原因——Kilo 429 表示该 IP 约 100 次/小时额度用尽或瞬时繁忙；OpenCode 429 `FreeUsageLimitError` 表示该出口 IP 的匿名免费额度用尽（与上游免费额度同源，无法在本地绕过），插件冷却该线路后自动降级；Free.ai `Daily limit reached` 表示日额度用尽，冷却 30 分钟并降级；Pollinations 402 是匿名每 45 秒 1 次的限制。`auto` 会在首字节前自动切到下一条线路（Kilo → OpenCode → Free.ai → Pollinations），四条都限流时如实返回汇总错误；可稍后重试，或在设置里关闭某条线路后固定用另一条。OVHcloud 因匿名提示词上限 1000 字符已移除。
+- **遇到 429 / 免费线路失败**：先核对失败原因——Kilo 429 表示该 IP 约 100 次/小时额度用尽或瞬时繁忙；OpenCode 429 `FreeUsageLimitError` 表示该出口 IP 的匿名免费额度用尽（与上游免费额度同源，无法在本地绕过），插件冷却该线路后自动降级。0.6.8 起免费线路只保留 ≥100B 或未标注参数量聊天模型，Free.ai（全部 35B）与 Pollinations（30B）过滤为空，`auto` 实际只在 Kilo → OpenCode 间降级，两条都限流时如实返回汇总错误；可稍后重试，或在设置里关闭某条线路后固定用另一条。
 - **账号渠道里看不到模型**：确认该渠道已登录且「启用账号数 > 0」、渠道开关未被关闭、账号渠道总开关打开；点「刷新账号状态」或重新打开面板。面板显示「未获取到宿主 connection 服务」时，说明宿主当前没有向插件提供 `connection` 服务（例如 DSH 未登录/仍在连接，或宿主版本改动）：0.3.1 起面板每 0.5 秒自动重试，服务就绪后会自动恢复，无需重开页面；若长时间不恢复，先确认 DSH 本身能正常联网/登录，再重新打开设置页（模型调用始终不受影响）。
 - **账号渠道请求报 403「当前请求无权访问模型服务」之类**：是上游账号权限/额度问题（本机实测 raccoon 渠道即如此），错误会原样透传，不是插件故障；换渠道或换账号再试。
 - **账号渠道报「账号渠道已关闭」/模型列表里没有 `account/*`**：设置里把「账号渠道模型总开关」打开了，或检查 `settings.json` 的 `accounts.enabled` 是否为 `true`。
@@ -259,18 +261,18 @@ FreeModel Hub 自己的数据在 `%USERPROFILE%\.dsh\free-model-hub\`（受 `DSH
 
 图标使用用户提供的图片素材（含梗图文字），仅作插件标识，与插件功能无关。`vendor/channel-pack/` 内置的第三方 MIT 组件 内置的 channel-pack（MIT），许可证与声明见 `vendor/channel-pack/LICENSE`、`NOTICE.md`；`vendor/model-gateway/` 复制并适配自 `dsh-connect-model-gateway` 0.16.1（MIT，作者 JackLeo），许可证与修改说明见 `vendor/model-gateway/LICENSE`、`NOTICE.md`；`vendor/opencode-client/client-core.js`（OpenCode 免费车道请求指纹）同样基于第三方 MIT 组件，归属与修改说明见 `vendor/opencode-client/LICENSE`、`NOTICE.md`。5 个当前扩展渠道的平台图标为各平台官方图标的 48×48 内嵌位图 / WorkBuddy 矢量图，仅用于渠道标识（已下线渠道的图标代码不再展示）。
 
-## 已知限制与验收状态（0.6.3）
+## 已知限制与验收状态（0.6.8）
 
 - **真实验收范围**：
-  - 真实网关与宿主（0.6.3 复核）：`GET /health` 200 且不含密钥；`/v1/models` 无 key 401、带 key 200；免费/BYOK/扩展模型返回 `context_window >= 131072`；四条免费线路目录共 44 个模型（OpenCode 10 / Kilo 15 / Free.ai 14 / Pollinations 5）+ `auto` = 45 条；本地网关 `/v1/models` 共 157 条（45 免费/BYOK + 4 `account/minimax/*` + 108 扩展账号模型：ModelScope 24、Cloudflare 24、Meoo 5、WorkBuddy 39、Lingxi 16），已不再包含 `account/doubao/*` 与 `account/xiaohuanxiong/*`；ModelScope 真实账号过滤后 24 个模型（无 `:auto`、无显式 ≤200B 模型）；**DSH 侧 `free-model-hub` provider 只暴露免费/BYOK/auto 模型**，5 个扩展渠道各自注册为独立 provider 并各自列出原始模型 ID。
-  - 自测：0.6.3 隔离自测确定性 **136/136** 通过（新增 ModelScope 真实余额读取、一键签到 +200、重复签到幂等断言；扩展渠道列表断言 5 个且不含 doubao/xiaohuanxiong），live 探针 **10/12** 有输出（Kilo/OpenCode 上游波动，auto 降级成功；exit 0）。
-  - 界面：真实 DSH 桌面未人工验收（本环境 CU 不可用）；自写 fake-React harness 冒烟测试 0.6.3 **250/250** 全部通过（版本号断言 `v0.6.3`，扩展渠道 5 个、魔搭余额与一键签到、弹窗居中）。平台 Logo 与 上游客户端 客户端 `CHANNEL_ICONS` 逐字节一致（5 个：qodercn、qoder、cline、raccoon、zcode；其余 5 个共享平台 上游客户端 亦为双字母磁贴）。
+  - 真实网关与宿主（0.6.8 复核免费线路）：`src/free-model-filter.js` 过滤后实时目录 OpenCode 7 / Kilo 7 / Free.ai 0 / Pollinations 0 + `auto` = 15 条；旧缓存与 `autoChain` 同样跳过 Free.ai / Pollinations；`/health` 200 且不含密钥；免费/BYOK/扩展模型返回 `context_window >= 131072`。
+  - 自测：0.6.8 隔离自测确定性 **142/142** 通过（新增 2 条免费模型 ≥100B 过滤断言，回归既有全部断言），live 探针 **8/10** 有输出（2 个 live miss 为上游瞬时波动；exit 0）。
+  - 历史真实验收：0.6.3 本地网关 `/v1/models` 共 157 条（45 免费/BYOK + 4 `account/minimax/*` + 108 扩展账号模型：ModelScope 24、Cloudflare 24、Meoo 5、WorkBuddy 39、Lingxi 16），已不再包含 `account/doubao/*` 与 `account/xiaohuanxiong/*`；ModelScope 真实账号过滤后 24 个模型（无 `:auto`、无显式 ≤200B 模型）；**DSH 侧 `free-model-hub` provider 只暴露免费/BYOK/auto 模型**，5 个扩展渠道各自注册为独立 provider 并各自列出原始模型 ID；界面 fake-React 冒烟 0.6.3 **250/250** 通过。
   - `embedded` 模式：代码路径与上游同法（动态 import + `pack.apply`），内置 pack 来自 上游客户端（`pack.js` 中 3 处常量字面量做了运行时等价编码）且模块加载已验证；0.4.3 本机真实 DSH 宿主诊断显示当前 profile 实际运行于 `embedded`；无 上游客户端 的全新干净环境安装仍未人工验收。宿主版本缺少 `@deepseek-ai/*` 解析钩子时会进入 `failed` 并在面板显示错误。
 - **扩展渠道边界（0.4.4 / 0.6.3）**：本机已用用户提供的 ModelScope 账号真实同步目录，0.6.2 过滤后为 24 个模型（过滤前 112 个）、Meoo 账号按网关实际支持列表同步 5 个模型；0.6.3 用同一真实账号验证魔粒余额（可用 300 / 总 300）与签到（识别今日已签到，今日已领 250 魔粒）。ModelScope 目录只来自官方 `/v1/models` 列表，个别模型可能因上游未开 provider/魔粒额度返回 400/409/429，属于上游实时状态；ModelScope `/v1/models` 会同时返回基础模型与 `:auto` 路由别名，0.6.2 已删除 `:auto`、`mini/lite/tiny/small` 及名称显式 ≤200B 的模型；未标注参数量的前沿模型保留。Meoo 目录以当前账号网关 `/models` 为权威，不同账号/套餐的可用模型可能不同，官网富目录只补充元数据；扩展渠道流式请求在尚未输出任何内容前对 429/5xx 与过载/限流错误自动重试最多 2 次（1s、2s 递增，优先 `Retry-After`，响应取消立即停止，已输出后不重放），重试用尽给出带已重试次数的中文错误；Meoo 命中「当前仅支持配置模型」会自动后台刷新目录并提示重新选择。其余 WorkBuddy / 灵犀 / Cloudflare 的登录/余额/签到/对话仍以 mock 上游与 UI 冒烟为主，需用户登录后实测。各平台活动规则可能变化：每日额度以官方为准（如 Meoo 的 2000 积分为 Max 档、Free 为 500；ModelScope 魔粒 24 小时有效且需实名阿里云绑定；Cloudflare 付费前沿模型已从免费目录过滤）。扩展渠道暂未纳入 legacy「每日自动签到」定时器（`usage.autoCheckin` 仍只覆盖 channel-pack 共享渠道），仅支持页头「一键签到 / 检查到账」。Cloudflare 无公开余额接口，显示说明而非剩余数字。扩展模型上下文窗口统一按至少 131072 声明（Meoo 带富目录元数据时按上游 240000），不代表上游真实容量。扩展渠道目前只声明文本模态；工具调用支持取决于上游协议（OpenAI 兼容路径会原样传递 tools）。浏览器登录依赖本机 Chrome / Edge / Chromium；若本机浏览器被安全软件拦截或远程调试端口不可用，登录会失败并提示原因。已下线的豆包 / 商汤小浣熊渠道实现仅保留在 `vendor/model-gateway/` 归属代码中，不再注册或出现在 UI。
 - **共享模式边界**：`shared` 模式下模型目录与调用完全可用（依赖宿主的渠道 provider 与 `llm.stream`）；账号的全部管理动作（包括 0.3.0 新增的排序/备份/账本/网关等）依赖宿主 `connection.rpc`（0.3.1 起：`apply(ctx)` 插件上下文 → `ctx.connection` / `ctx.get('connection')` → `rpc.call('/api','channel-pack',…)`，每 500ms 复查），若宿主确实不提供该服务面板会显示提示并禁用按钮，模型调用不受影响。旧版 channel-pack 若缺少个别 0.3.0 方法，对应操作会在 toast 中显示错误信息，不影响其他功能。
 - **0.3.0 的 上游客户端 功能覆盖**：上游客户端 3.1.2 账号渠道的管理能力已全部在 FMH 面板落地（见上文「账号渠道说明」与 RPC 表）。**未做的两组**：`opencode.*`（addAccount/addAnonymous/setProxy/testProxy/rotateFingerprint，pack 以 `disableOpencode:true` 挂载后被禁用，与 上游客户端 相同）；`captcha.demand/carrierUrl/contribute`（上游客户端 桌面端 `dshDesktop.browser` 驱动的验证码供给通道，上游客户端 3.1.2 客户端本身也没有调用，纯网页面板不适用）。另：早期文档写的「排行榜」经核对在 上游客户端 与 pack 中都不存在，不属于差距。
 - **工具调用**：账号渠道桥会把 OpenAI/DSH 工具定义传给宿主 `llm.stream`，并映射 tool-delta；但 channel-pack 本身不支持 `tool_choice` 的 required/named（会被去掉），复杂工具回合是否可用取决于各渠道上游适配器。
-- **免费配额波动**：四条线路均为外部免费服务，不承诺永久稳定——Kilo 约 100 次/小时/IP，`kilo-auto/free` 自动路由到当前可用免费模型；OpenCode 免费道路按出口 IP 计算额度，额度用尽返回 `429 FreeUsageLimitError`（与上游免费额度同源），插件冷却并自动降级；Free.ai 日额度用尽返回 `Daily limit reached`，冷却 30 分钟；Pollinations 匿名 45 秒/次（返回 402 时冷却整条线路）。上述是外部服务策略，不是本地代码回归；OVHcloud 因匿名提示词上限 1000 字符已移除。
+- **免费配额波动**：四条线路均为外部免费服务，不承诺永久稳定——Kilo 约 100 次/小时/IP，`kilo-auto/free` 自动路由到当前可用免费模型；OpenCode 免费道路按出口 IP 计算额度，额度用尽返回 `429 FreeUsageLimitError`（与上游免费额度同源），插件冷却并自动降级；0.6.8 起 <100B 小模型与非聊天模型全部过滤（Free.ai 全部 35B、Pollinations 仅 30B Nemotron 3.5 Lightning 当前均过滤为空，`auto` 自动跳过）。上述是外部服务策略，不是本地代码回归；OVHcloud 因匿名提示词上限 1000 字符已移除。
 - **模型元数据**：免费线路与 BYOK 的 `context.contextWindow=131072`（0.3.6 起；此前为 32768 会触发 DSH `compaction-basic` 无压力预算错误）、`defaultMaxTokens=4096`、`reasoning.efforts=low/medium/high` 是保守声明值；账号渠道模型元数据优先取宿主 `llm.resolveModelInfo`，缺失时回退 `contextWindow=131072` / `defaultMaxTokens=4096`。宿主可能自动带 `max_tokens=4096`、`reasoning_effort=medium` 并透传上游，不同上游是否支持有差异。仅声明文本模态，图片请求由宿主投影成文本。
 - **宿主契约**：已按宿主实际源码补齐 adapter 方法；请求未添加宿主 `attributionHeaders()` 的用户代理头。宿主升级后需重新核对。
 - **BYOK**：仅实现 OpenAI 兼容 chat completions；不代理 Anthropic `/v1/messages`、embeddings、audio；真实第三方服务未在本机实测。

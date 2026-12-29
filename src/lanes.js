@@ -8,6 +8,7 @@
  * @module src/lanes.js
  */
 import { OPENCODE_FREE_FALLBACK, buildOpenCodeLaneRequest, fetchOpenCodeModels } from './opencode-lane.js'
+import { isFreeModelAllowed, isFreeModelIdAllowed } from './free-model-filter.js'
 
 export const LANE_IDS = ['opencode', 'kilo', 'freeai', 'pollinations']
 
@@ -23,27 +24,27 @@ export const LANE_META = {
   opencode: {
     id: 'opencode',
     name: 'OpenCode 免费',
-    note: '免密 OpenCode 免费池（DeepSeek V4.1 Flash / GLM 5.3 Flash 等），实现 客户端指纹；按 IP 有免费额度，限流时自动降级',
+    note: '免密 OpenCode 免费池（DeepSeek V4.1 Flash / GLM 5.3 Flash 等），仅保留 ≥100B 前沿/未标注规模的聊天模型；实现 客户端指纹，按 IP 有免费额度，限流时自动降级',
   },
   kilo: {
     id: 'kilo',
     name: 'Kilo 免费',
-    note: '免密 Kilo AI Gateway，15 个 isFree 模型（Auto Free / Nemotron / Solar 等），约 100 次/小时/IP',
+    note: '免密 Kilo AI Gateway，仅保留 isFree 中 ≥100B 或未标注规模的前沿模型（Auto Free / INTELLECT-4 / Nemotron Super VL 等），已过滤 <100B 小模型；约 100 次/小时/IP',
   },
   freeai: {
     id: 'freeai',
     name: 'Free.ai 免费',
-    note: '免密 OpenAI 兼容线，14 个模型（Qwen / DeepSeek 等），支持流式与工具调用；每日有上限额',
+    note: '免密 OpenAI 兼容线；上游当前全部模型均为 Qwen4 35B（<100B），已按 ≥100B 规则过滤为空，不再展示模型',
   },
   pollinations: {
     id: 'pollinations',
     name: 'Pollinations 免费',
-    note: '免密匿名线（openai-fast），约 45 秒 1 次；上游已改为非流式并自动转 SSE，避免流式挂起',
+    note: '免密匿名线；上游当前仅提供 30B Nemotron 3.5 Lightning（openai-fast 等别名），已按 ≥100B 规则过滤为空；上游已改为非流式并自动转 SSE，避免流式挂起',
   },
 }
 
-/** 静态兜底模型（上游 listing 不可用时使用）。 */
-const STATIC_FALLBACK = {
+/** 静态兜底模型（上游 listing 不可用时使用）；同样过滤 <100B 小模型与非聊天模型。 */
+const RAW_STATIC_FALLBACK = {
   opencode: [...OPENCODE_FREE_FALLBACK],
   freeai: [
     'auto', 'auto-coding', 'auto-reasoning', 'auto-fast', 'auto-chat',
@@ -60,6 +61,12 @@ const STATIC_FALLBACK = {
   ],
   pollinations: ['openai-fast', 'openai', 'gpt-oss', 'gpt-oss-20b', 'ovh-reasoning'],
 }
+const STATIC_FALLBACK = Object.fromEntries(
+  Object.entries(RAW_STATIC_FALLBACK).map(([laneId, ids]) => [
+    laneId,
+    ids.filter(id => isFreeModelIdAllowed(laneId, id)),
+  ]),
+)
 
 /** Free.ai 列表过滤掉非聊天模型（当前 14 个均为聊天模型，留作防护）。 */
 const FREEAI_NON_CHAT = /(embedding|image|audio|tts|whisper|rerank)/i
@@ -170,15 +177,30 @@ export async function fetchLaneModels(laneId, baseUrl, settings, signal) {
         .then((j) => { clearTimeout(timer); resolve(j) })
         .catch((error) => { clearTimeout(timer); reject(error) })
     })
-    const ids = extractModelIds(body)
-    const filtered = ids.filter(id => {
+    const candidates = extractModelCandidates(body)
+    const filtered = []
+    const seen = new Set()
+    for (const { id, entry } of candidates) {
+      if (seen.has(id)) continue
       if (laneId === 'kilo') {
         // 仅暴露 isFree 模型；listing 无该字段时视为不可用。
-        return findModelEntry(body, id)?.isFree === true
+        if (entry?.isFree !== true) continue
       }
-      if (laneId === 'freeai') return !FREEAI_NON_CHAT.test(id)
-      return true
-    })
+      if (laneId === 'freeai' && FREEAI_NON_CHAT.test(id)) continue
+      const allowed = isFreeModelAllowed({
+        lane: laneId,
+        id,
+        name: entry?.name ?? entry?.id,
+        description: entry?.description,
+        canonicalId: entry?.canonical_id ?? entry?.canonicalId,
+        type: entry?.type,
+        outputModalities: entry?.modalities?.output,
+        aliases: entry?.aliases,
+      })
+      if (!allowed) continue
+      seen.add(id)
+      filtered.push(id)
+    }
     const models = sortPreferred(laneId, filtered)
     return { models: models.length ? models : (STATIC_FALLBACK[laneId] ?? []), error: null }
   } catch (error) {
@@ -194,24 +216,28 @@ function sortPreferred(laneId, ids) {
   return [preferred, ...unique.filter(id => id !== preferred)]
 }
 
-function extractModelIds(body) {
+function extractModelCandidates(body) {
   const out = []
   const push = (item) => {
-    if (typeof item === 'string' && item) out.push(item)
+    if (typeof item === 'string' && item) out.push({ id: item, entry: null })
     else if (item && typeof item === 'object') {
       // OpenAI 用 id，Pollinations listing 用 name —— 两者都收。
-      if (typeof item.id === 'string' && item.id) out.push(item.id)
-      else if (typeof item.name === 'string' && item.name) out.push(item.name)
-      // Pollinations listing 附带别名（openai / gpt-oss …），一并暴露方便直接填写。
-      if (Array.isArray(item.aliases)) for (const alias of item.aliases) {
-        if (typeof alias === 'string' && alias) out.push(alias)
+      const id = typeof item.id === 'string' && item.id
+        ? item.id
+        : (typeof item.name === 'string' && item.name ? item.name : '')
+      if (id) out.push({ id, entry: item })
+      // Pollinations listing 附带别名（openai / gpt-oss …）；别名继承同一个 model entry 的元数据，方便统一过滤。
+      if (Array.isArray(item.aliases)) {
+        for (const alias of item.aliases) {
+          if (typeof alias === 'string' && alias) out.push({ id: alias, entry: item })
+        }
       }
     }
   }
   if (Array.isArray(body)) body.forEach(push)
   else if (Array.isArray(body?.data)) body.data.forEach(push)
   else if (Array.isArray(body?.models)) body.models.forEach(push)
-  return [...new Set(out)]
+  return out
 }
 
 function findModelEntry(body, id) {
@@ -223,6 +249,7 @@ function findModelEntry(body, id) {
   }
   return undefined
 }
+void findModelEntry
 
 /** 把 chat body 构造成 lane 的上游请求。 */
 export function buildLaneRequest(laneId, settings, body, sessionSeed) {

@@ -317,6 +317,33 @@ async function main() {
       [resolved, resolvedFreeai, resolvedKilo, resolvedOpencode, resolvedPoll].map(r => `ctx=${r?.context?.contextWindow}`).join(' '))
   }
 
+  section('free lanes — remove <100B / non-chat models')
+  {
+    const fmf = await import('../src/free-model-filter.js')
+    check('filter drops explicit <100B models and keeps >=100B or unknown frontier models',
+      !fmf.isFreeModelAllowed({ lane: 'kilo', id: 'upstage/solar-mini-4-5-free', description: '34B total, 3B active parameters' })
+      && !fmf.isFreeModelAllowed({ lane: 'kilo', id: 'recursive/flint-v1.1:free', description: '2.5B active out of 39.8B total' })
+      && !fmf.isFreeModelAllowed({ lane: 'freeai', id: 'qwen7b', name: 'Qwen4 35B' })
+      && !fmf.isFreeModelAllowed({ lane: 'pollinations', id: 'openai-fast', description: 'Nemotron 3.5 Lightning, no reasoning' })
+      && !fmf.isFreeModelAllowed({ lane: 'opencode', id: 'nemotron-3.5-lightning-free', description: 'Fast NVIDIA Nemotron MoE' })
+      && !fmf.isFreeModelAllowed({ lane: 'opencode', id: 'flint-v1.1-free', canonicalId: 'recursive/flint-v1.1' })
+      && !fmf.isFreeModelAllowed({ lane: 'opencode', id: 'jev-1.13-free', type: 'decision', outputModalities: ['decision'] })
+      && !fmf.isFreeModelAllowed({ lane: 'kilo', id: 'scaledown/toolcall:free', description: 'ScaleDown Toolcall ... never generates text or content' })
+      && fmf.isFreeModelAllowed({ lane: 'kilo', id: 'prime-intellect/intellect-4:free', description: '284B-parameter Mixture-of-Experts' })
+      && fmf.isFreeModelAllowed({ lane: 'kilo', id: 'nvidia/nemotron-3.5-super-vl:free', description: '12B active parameters out of 120B total' })
+      && fmf.isFreeModelAllowed({ lane: 'opencode', id: 'deepseek-v4.1-flash-free', description: 'December 14 update of DeepSeek V4.1 Flash' })
+      && fmf.isFreeModelAllowed({ lane: 'opencode', id: 'nemotron-3.5-super-vl-free', canonicalId: 'nvidia/nemotron-3.5-super-vl-120b-a12b' })
+      && fmf.isFreeModelAllowed({ lane: 'kilo', id: 'kilo-auto/free' })
+      && fmf.isFreeModelAllowed({ lane: 'kilo', id: 'openrouter/free' })
+      && fmf.isFreeModelAllowed({ lane: 'opencode', id: 'big-pickle' }),
+      'expected: <100B / decision / tool-only filtered; >=100B, routers, and unknown-size models kept')
+    check('parseModelSizeB takes total params (max) and handles compact names',
+      fmf.parseModelSizeB('12B active out of 120B total') === 120
+      && fmf.parseModelSizeB('30B-A3B') === 30
+      && fmf.parseModelSizeB('qwen7b') === 7
+      && fmf.parseModelSizeB('deepseek-v4.1-flash-free') === 0)
+  }
+
   section('management API — status / settings')
   const statusRes = await invokeApi(handler, 'GET', '/api/free-model-hub/status')
   check('GET /status ok structure', statusRes.status === 200 && statusRes.json?.ok === true
@@ -349,14 +376,19 @@ async function main() {
     && typeof refreshed.freeai?.modelCount === 'number'
     && typeof refreshed.kilo?.modelCount === 'number'
     && typeof refreshed.pollinations?.modelCount === 'number')
-  check('all four keyless lanes discovered models', ['opencode', 'freeai', 'kilo', 'pollinations'].every(id => (refreshed[id]?.modelCount ?? 0) > 0),
+  check('opencode/kilo discovered models; freeai/pollinations filtered empty (<100B)',
+    ['opencode', 'kilo'].every(id => (refreshed[id]?.modelCount ?? 0) > 0)
+    && refreshed.freeai?.modelCount === 0 && refreshed.pollinations?.modelCount === 0,
     `opencode=${refreshed.opencode?.modelCount ?? refreshed.opencode?.error} freeai=${refreshed.freeai?.modelCount ?? refreshed.freeai?.error} kilo=${refreshed.kilo?.modelCount ?? refreshed.kilo?.error} pollinations=${refreshed.pollinations?.modelCount ?? refreshed.pollinations?.error}`, 'live')
   const status2 = await invokeApi(handler, 'GET', '/api/free-model-hub/status')
   const laneIds = (status2.json?.lanes ?? []).map(l => l.id)
   check('status lanes are opencode/kilo/freeai/pollinations (no ovh)',
     laneIds.join(',') === 'opencode,kilo,freeai,pollinations' && !laneIds.includes('ovh'),
     `lanes=${laneIds.join(',')}`)
-  check('status lanes all ready with models', (status2.json?.lanes ?? []).every(l => l.status === 'ready' && l.modelCount > 0),
+  const laneMap2 = Object.fromEntries((status2.json?.lanes ?? []).map(l => [l.id, l]))
+  check('status lanes: opencode/kilo ready with models; freeai/pollinations empty after <100B filter',
+    ['opencode', 'kilo'].every(id => laneMap2[id]?.status === 'ready' && laneMap2[id]?.modelCount > 0)
+    && ['freeai', 'pollinations'].every(id => laneMap2[id]?.modelCount === 0),
     (status2.json?.lanes ?? []).map(l => `${l.id}:${l.status}/${l.modelCount}`).join(' '), 'live')
 
   section('gateway HTTP (127.0.0.1:' + GATEWAY_PORT + ')')
@@ -375,16 +407,19 @@ async function main() {
   check('GET /v1/models wrong key 401', badKey.status === 401)
   const modelsRes = await httpJson(GATEWAY_PORT, 'GET', '/v1/models', { key })
   const modelIds = (modelsRes.json?.data ?? []).map(m => m.id)
-  check('GET /v1/models with key 200', modelsRes.status === 200 && modelsRes.json?.object === 'list'
+  check('GET /v1/models with key 200 (only >=100B opencode/kilo models kept)',
+    modelsRes.status === 200 && modelsRes.json?.object === 'list'
     && modelIds.includes('auto')
-    && ['opencode/', 'freeai/', 'kilo/', 'pollinations/'].every(prefix => modelIds.some(id => id.startsWith(prefix))),
+    && ['opencode/', 'kilo/'].every(prefix => modelIds.some(id => id.startsWith(prefix)))
+    && !modelIds.some(id => id.startsWith('freeai/') || id.startsWith('pollinations/'))
+    && !modelIds.some(id => ['qwen7b', 'qwen3-8b', 'deepseek-r1-7b', 'upstage/solar-mini-4-5-free', 'liquid/lfm-3-1.7b:free', 'nvidia/nemotron-3.5-lightning:free', 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free', 'recursive/flint-v1.1:free'].some(small => id.includes(small))),
     `total=${modelIds.length} lanes=${['opencode', 'freeai', 'kilo', 'pollinations'].map(p => `${p}:${modelIds.filter(id => id.startsWith(p + '/')).length}`).join(' ')}`, 'live')
   check('models rows owned_by free-model-hub', (modelsRes.json?.data ?? []).every(m => m.owned_by === 'free-model-hub'))
 
-  section('gateway chat — freeai real (non-stream + stream)')
-  // Free.ai 免密切换线路：速度较快，不再依赖 Pollinations 的 45 秒配额窗口。
+  section('gateway chat — kilo real (non-stream + stream)')
+  // 免费线路只保留 ≥100B 模型：原 Free.ai 全线 35B 已过滤，改用 Kilo 免费线路实测网关。
   const nonStreamBody = {
-    model: 'freeai/auto',
+    model: 'kilo/kilo-auto/free',
     messages: [{ role: 'user', content: 'Say OK and nothing else.' }],
     max_tokens: 64,
   }
@@ -397,7 +432,7 @@ async function main() {
     && choice?.message?.content.length > 0 && choice?.finish_reason === 'stop',
     `ms=${nonStreamMs} status=${chatRes.status} content=${JSON.stringify(choice?.message?.content)?.slice(0, 60)} usage=${JSON.stringify(chatRes.json?.usage)}`, 'live')
 
-  const streamBody = { model: 'freeai/auto', messages: [{ role: 'user', content: 'Say OK' }], stream: true, max_tokens: 64 }
+  const streamBody = { model: 'kilo/kilo-auto/free', messages: [{ role: 'user', content: 'Say OK' }], stream: true, max_tokens: 64 }
   const t1 = Date.now()
   const streamRes = await new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error('stream fetch 超时（30s）')), 30000)
@@ -458,27 +493,18 @@ async function main() {
     return { chunks, attempts: 1, ms: Date.now() - started, text: lastText, finish: lastFinish, label }
   }
   section('adapter.stream — 真实免费线路探针（限流/波动时 outcome=live-miss，不影响退出码）')
-  const liveFree = await liveAdapter('freeai/auto', 'freeai/auto')
-  check('LIVE freeai adapter yields text + finish(stop)', liveFree.text.length > 0
-    && liveFree.finish === 'stop'
-    && liveFree.chunks.some(c => c.type === 'block-start')
-    && liveFree.chunks.some(c => c.type === 'block-end' && c.block?.type === 'text'),
-    `ms=${liveFree.ms} finish=${liveFree.finish} text=${JSON.stringify(liveFree.text.slice(0, 40))}`, 'live')
   const liveKilo = await liveAdapter('kilo/kilo-auto/free', 'kilo/kilo-auto/free')
   check('LIVE kilo adapter yields text + finish(stop)', liveKilo.text.length > 0 && liveKilo.finish === 'stop',
     `ms=${liveKilo.ms} finish=${liveKilo.finish} len=${liveKilo.text.length}`, 'live')
   const liveOpencode = await liveAdapter('opencode/deepseek-v4.1-flash-free', 'opencode/deepseek-v4.1-flash-free')
   check('LIVE opencode adapter yields text + finish(stop)', liveOpencode.text.length > 0 && liveOpencode.finish === 'stop',
     `ms=${liveOpencode.ms} finish=${liveOpencode.finish} len=${liveOpencode.text.length}`, 'live')
-  const livePoll = await liveAdapter('pollinations/openai-fast', 'pollinations/openai-fast')
-  check('LIVE pollinations adapter (upstream non-stream → SSE) yields text + finish(stop)', livePoll.text.length > 0 && livePoll.finish === 'stop',
-    `ms=${livePoll.ms} finish=${livePoll.finish} len=${livePoll.text.length}`, 'live')
   const liveAuto = await liveAdapter('auto', 'auto')
-  check('LIVE auto produces output (kilo → opencode → freeai → pollinations)', liveAuto.text.length > 0 && liveAuto.finish === 'stop',
+  check('LIVE auto produces output (kilo → opencode)', liveAuto.text.length > 0 && liveAuto.finish === 'stop',
     `ms=${liveAuto.ms} finish=${liveAuto.finish} len=${liveAuto.text.length}`, 'live')
   const statsAfterAuto = await invokeApi(handler, 'GET', '/api/free-model-hub/stats')
   const recent = statsAfterAuto.json?.recent ?? []
-  const autoRecents = recent.filter(r => ['auto', 'kilo-auto/free', 'deepseek-v4.1-flash-free', 'auto', 'openai-fast'].includes(r.model))
+  const autoRecents = recent.filter(r => ['auto', 'kilo-auto/free', 'deepseek-v4.1-flash-free'].includes(r.model))
   check('auto fallback recorded in stats', autoRecents.length > 0,
     autoRecents.slice(0, 3).map(r => `${r.lane}/${r.model}:${r.ok ? 'ok' : r.error?.slice(0, 40)}`).join(' | '), 'live')
 
@@ -710,8 +736,8 @@ async function main() {
       },
     }
     const chain = catalogMod.autoChain(defaults, laneCatalog)
-    check('autoChain order kilo→opencode→freeai→pollinations with preferred models',
-      chain.map(x => `${x.lane}/${x.upstreamModel}`).join(',') === 'kilo/kilo-auto/free,opencode/deepseek-v4.1-flash-free,freeai/auto,pollinations/openai-fast',
+    check('autoChain skips <100B filtered lanes and keeps kilo→opencode with preferred models',
+      chain.map(x => `${x.lane}/${x.upstreamModel}`).join(',') === 'kilo/kilo-auto/free,opencode/deepseek-v4.1-flash-free',
       chain.map(x => `${x.lane}/${x.upstreamModel}`).join(','))
     const reasoningEvents = [
       ...forwardMod.jsonToEvents({ choices: [{ message: { content: null, reasoning: 'think-a' } }] }),
