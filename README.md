@@ -2,12 +2,12 @@
 
 本地 AI 模型聚合网关 —— DeepSeek Harness（DSH）插件：**装一个插件，打开就能用**。内置 **OpenCode 免费 / Kilo / Free.ai / Pollinations 四条免密免费线路**、**10 个平台账号渠道**（登录即用，无需额外组件）、**5 个每日签到 / 免费额度扩展渠道**、模型倍率与一键签到、省 Token 压缩与本地 OpenAI 兼容网关，自带中文管理控制台与用量统计。
 
-- 当前版本：**0.6.9**（已发布 GitHub 并更新插件市场索引）：**修复 TRAE（字节）`4011 access_rejected [U002]`**——自动改走 TRAE CN 官方 3.4.44 客户端的 v5 通道（`api5-normal.mchost.guru/api/agent/v5/generate`，AES-256-GCM 密封请求体 + 官方版本头，支持流式、推理强度与工具调用）；v5 不可用/404 时自动回落旧 v3 通道；继续包含 0.6.8 免费线路只保留 **≥100B 或未标注参数量的聊天模型**（OpenCode 7 / Kilo 7 / Free.ai 0 / Pollinations 0 + auto = 15）、0.6.7 多账号总积分汇总 / 首选账号优先 / 失败自动换号、0.6.6 放宽宿主版本范围 `engines.dsh: >=0.3.0-rc.4`、0.6.5 秒悟 Meoo「一键签到」；更早版本见 [CHANGELOG.md](CHANGELOG.md)）
+- 当前版本：**0.7.0**（已发布 GitHub 并更新插件市场索引）：**TRAE（字节）改用官方 3.4.38 `create_agent_task` 任务通道（`api5-normal.mchost.guru/api/agent/v3/create_agent_task`）**，AES-256-GCM 密封请求体 + 官方版本头 + 16 个工具槽位，优先于 v5；任务通道返回 4011 时自动回落 v5 通道，再回落旧 v3 通道；支持文本/流式/推理/工具调用。**魔搭 ModelScope 目录显示真实可调用模型**：刷新目录时逐个探活，过滤目录挂名但无推理提供方（`has no provider supported`）、模型不存在、单模型 401/403 等不可用模型（如 MiniMax-M3、Step-3.5/3.7/5 等），已移除的模型直接调用会自动从列表剔除并提示。继续包含 0.6.8 免费线路只保留 **≥100B 或未标注参数量的聊天模型**（OpenCode 7 / Kilo 7 / Free.ai 0 / Pollinations 0 + auto = 15）、0.6.7 多账号总积分汇总 / 首选账号优先 / 失败自动换号、0.6.6 放宽宿主版本范围 `engines.dsh: >=0.3.0-rc.4`、0.6.5 秒悟 Meoo「一键签到」；更早版本见 [CHANGELOG.md](CHANGELOG.md)）
 - 适配：**DeepSeek Harness 0.3.0-rc.4 及更高版本**（`engines.dsh: >=0.3.0-rc.4`；0.6.6 已在 0.4.0-rc.1 上实际加载并验证网关、模型目录与宿主诊断；若未来 DSH 改动核心插件 API，仍需跟随适配代码）
 - 技术形态：纯 ESM JavaScript，无 npm 运行时依赖，无构建步骤；`vendor/channel-pack/` 内置 channel-pack 运行时（第三方 MIT 组件；为通过 GitHub 密钥扫描，对 `pack.js` 中 3 处公开客户端常量做了运行时等价编码，其余字节一致，见 `vendor/channel-pack/NOTICE.md`）；`vendor/model-gateway/` 内置 5 个扩展渠道所需适配器与本地转发 shim（复制并适配自 `dsh-connect-model-gateway` 0.16.1，MIT，见 `vendor/model-gateway/NOTICE.md`）；`src/token-saver.js` 与 `src/local-optimize.js` 基于第三方 MIT 组件（MIT；RTK 部分 Apache-2.0，见 `vendor/opencode-client/NOTICE.md`）
 - 许可：MIT（见 [LICENSE](LICENSE)；内置的 `vendor/channel-pack/`、`vendor/model-gateway/` 与 `vendor/opencode-client/` 另有其 LICENSE 与 NOTICE）
 - 数据目录：`%USERPROFILE%\.dsh\free-model-hub\`（受 `DSH_HOME` 环境变量影响），其中 `extended-accounts.json` 保存扩展渠道账号/凭据/模型缓存；10 个共享账号渠道**共享** `%USERPROFILE%\.dsh\channel-pack\state.json` 与 DSH 凭据库
-- 验收状态：0.6.9 隔离自测确定性 **144/144 通过**（新增 v5 密封请求体往返 + 官方 v5 请求结构 2 条断言，并回归 0.6.8 免费模型过滤、多账号总积分/自动换号、Meoo 一键签到等全部既有断言）；真实 TRAE 账号经网关 `account/trae/deepseek-v4.1-flash` 验证 v5 非流式 200 返回 `PONG`、流式 `glm-5.3` 200、工具调用 `echo_tool` 返回正确 `tool_calls`；0.6.8 真实目录过滤后 OpenCode 7 + Kilo 7 + Free.ai 0 + Pollinations 0 + `auto` = 15 条；0.6.6 在 DeepSeek Harness 0.4.0-rc.1 上安装热重载通过；UI fake-React 冒烟 0.6.3 **250/250 通过**。更早验收记录见 [CHANGELOG.md](CHANGELOG.md) 与交接文档。
+- 验收状态：0.7.0 隔离自测确定性 **146/146 通过**（新增 v3 任务通道密封请求体/16 工具槽位/事件解析断言与 ModelScope 不可用模型过滤断言，并回归既有全部断言）；真实 TRAE 账号经适配器验证 v3 任务通道文本回复与工具调用均正确返回；真实魔搭账号刷新目录后仅保留可探活的 7 个模型（Step-3.5/3.7/5、InternVL3_5-241B、Intern-S1 等不可用模型被过滤）；0.6.8 真实目录过滤后 OpenCode 7 + Kilo 7 + Free.ai 0 + Pollinations 0 + `auto` = 15 条；0.6.6 在 DeepSeek Harness 0.4.0-rc.1 上安装热重载通过；UI fake-React 冒烟 0.6.3 **250/250 通过**。更早验收记录见 [CHANGELOG.md](CHANGELOG.md) 与交接文档。
 - **上架 / 发布给别人用**：请看 [RELEASING.md](RELEASING.md)（GitHub、GitHub Release、dsh-market、DSH 官方发现页索引源的完整步骤）。**接手开发 / 换电脑继续做，请先读 [交接文档 docs/HANDOFF.md](docs/HANDOFF.md)**。
 
 ## 目录结构
@@ -24,7 +24,7 @@
 | `docs/` | `DETAIL.md` 详情文档、`HANDOFF.md` 交接文档、`preview.svg` 预览图 |
 | `locale/` | 界面文案 |
 | `cordis.patch.yml` | DSH 插件声明 |
-| `dist/dsh-free-model-hub-0.6.9.tgz` | **最终安装包（Release 附件 / 手动安装用）** |
+| `dist/dsh-free-model-hub-0.7.0.tgz` | **最终安装包（Release 附件 / 手动安装用）** |
 | `LICENSE` / `CHANGELOG.md` / `RELEASING.md` | MIT 许可、更新日志、上架发布指南（GitHub / dsh-market / DSH 发现索引） |
 | `scripts/build.ps1` | 重新打包脚本（Windows，使用系统 `tar.exe`） |
 | `scripts/selftest.mjs` | 自测脚本（不进安装包） |
@@ -81,9 +81,9 @@
 | WPS 灵犀 | `lingxi` / `account/lingxi/<model>` | 浏览器登录（微信 / 手机号） | 每日签到 100 智点，连续签到加码；可领每日奖励与一次性任务 | 是「一键签到」 |
 
 - **面板操作**：账号渠道页下方独立区块「每日签到 / 免费 API 渠道」；每张卡片显示平台图标、连接状态、账号启用数 / 模型数 / 余额、账号登录或 API Key 配置、一键签到、刷新、账号与模型详情（模型支持倍率/上下文/计费方式徽标、设为当前账号、移除账号、渠道开关）。页头「一键签到」会同时对 10 个共享渠道和已连接的扩展渠道执行签到。
-- **TRAE（字节）v5 通道（0.6.9）**：2026-12-26 起 TRAE CN 的旧 v3 接口（`llm_utils_chat` / `create_agent_task`）对第三方客户端返回 `4011 access_rejected [U002]`。插件自动改走官方 3.4.44 客户端的 `/api/agent/v5/generate`（AES-256-GCM 密封请求体、`x-ide-version: 3.4.44` / code `20261222` 头），支持流式、思考增量、工具调用循环（ToolSearch → DeferExecuteTool 自动桥接）与多轮续写；若 v5 返回 404/405 或不可用会自动回落旧 v3 通道；v5 与 v3 都拒绝时才显示错误并建议改用其他渠道模型。
+- **TRAE（字节）任务通道（0.7.0）**：2026-12-29 起 TRAE CN 的 `llm_utils_chat` 与 `v5/generate` 对第三方客户端也普遍返回 `4011 access_rejected [U002]`；插件改为优先走官方 3.4.38 客户端的 `POST /api/agent/v3/create_agent_task`（AES-256-GCM 密封请求体、`X-Ide-Version: 3.4.38` / code `20261124`、自动补足 16 个工具槽位避免 403 4011），再把任务事件转回 OpenAI 流式输出，支持原生文本、思考、工具调用与多轮；任务通道返回 4011 时自动回落 0.6.9 的 v5 通道，再回落旧 `llm_utils_chat` 通道；全部拒绝时才显示错误并建议改用其他渠道模型。
 - **模型展示与路由（0.4.4）**：5 个扩展渠道与 TRAE (字节) 一样**各自作为独立 DSH provider 展示**（provider 展示名带厂商，如 `魔搭 ModelScope (阿里)`、`秒悟 Meoo (阿里)`、`Cloudflare Workers AI (Cloudflare)`），每个渠道下只列自己的模型（模型 ID 为渠道原始 ID，如 `DeepSeek-V4.1-Flash-1214` / `qwen3.8-flash`，不再加 `平台名 · ` 前缀，也不塞进 `FreeModel Hub`）；`FreeModel Hub` provider 只保留免费线路 / `auto` / BYOK。本地 OpenAI 网关 `/v1/models`、`/status` 与旧会话仍保留 `account/<provider>/<model>` 兼容别名（其中上游模型名可含 `/`，如 `account/modelscope/Qwen/Qwen3-...`、`account/cloudflare/@cf/meta/...`）。模型上下文窗口最小按 131072 暴露，避免 DSH `compaction-basic` 因窗口过小报错（不是真实容量探测）。
-- **魔搭 ModelScope 模型过滤（0.6.2）**：ModelScope 官方 `/v1/models` 会同时返回基础模型和 `:auto` 路由别名（同一模型重复出现），且目录含大量 7B–122B 小模型。0.6.2 在适配器 `listModels()` 中统一过滤：删除所有 `:auto` 结尾条目、删除名称带 `mini` / `lite` / `tiny` / `small` 的小模型、删除名称显式标注参数规模 ≤200B 的模型（如 27B、35B-A3B、122B、29B、32B、21B、0.3B），保留未标注参数量的前沿模型（DeepSeek-V4 系列、Kimi-K3.1-Pro、GLM-5.2 等）与 >200B 模型（如 Qwen3.5-397B-A17B、InternVL3_5-241B-A28B、ERNIE-4.5-300B-A47B-PT）。真实账号目录 112 条 → **24 条**；扩展状态版本 `v4`，升级后刷新魔搭余额/签到信息并清理已下线渠道缓存。
+- **魔搭 ModelScope 模型过滤（0.6.2 / 0.7.0 探活）**：ModelScope 官方 `/v1/models` 会同时返回基础模型和 `:auto` 路由别名（同一模型重复出现），且目录含大量 7B–122B 小模型。适配器 `listModels()` 过滤 `:auto`、`mini/lite/tiny/small` 与 ≤200B 模型后，**0.7.0 再逐个探活**（`max_tokens=1` 非流式）：目录挂名但上游返回 `has no provider supported` / `model_not_found` / `invalid_model` / 单模型 401/403 的直接剔除；429/5xx 等瞬时失败重试一次，仍失败则保留并标注「暂时繁忙/限流」。探活结果缓存 12h（可用）/3h（不可用）/10min（瞬时），避免每次刷新消耗魔粒；调用撞到不可用错误时立即标记并按需强制刷新目录。真实账号目录 112 条 → 过滤后 7 条可调用模型（MiniMax-M3、Step-3.5/3.7/5、InternVL3_5-241B、Intern-S1 等已移除）；扩展状态版本 `v4`，升级后刷新魔搭余额/签到信息并清理已下线渠道缓存。
 - **魔搭 ModelScope 余额与签到（0.6.3）**：`src/extended-adapters.js` 增加 `quota()` 读取 `https://www.modelscope.cn/openapi/v1/magicubes/balance`（Cookie `m_session_id=<访问令牌>`），返回可用魔粒 / 总魔粒（当前真实账号 300）；`checkIn()` 先查 `/openapi/v1/magicubes/transactions` 今日是否已有 `daily_active` / `aliyun_bindlogin` 魔粒流水，已签则直接返回今日已领；未签则请求 `/api/v1/users/login/info` 触发每日登录发放，再读流水计算到账魔粒并刷新余额。
 - **登录 / 凭据**：浏览器登录渠道由插件打开本机 Chrome / Edge（`resolveBrowser()` 支持 Windows / macOS），登录完成自动写入账号。0.6.3 已移除无法稳定登录 / 登录后不可用的豆包与商汤小浣熊扩展渠道；登录 / 签到 / 对话均以各平台实际规则为准。
 - **未加入清单**：腾讯 ima（仅客户端算力，无 DSH 接入方式）、fal FLUX 3 Max（仅视频生成，不适用纯文本聊天插件）、Qoder 国际版 Qoduck（官方活动已结束）、Qoder CN（2026-11-19 起免费体验用户不可领 100 Credits），以及已有渠道（MiniMax Code、TRAE）无需重复添加。
@@ -107,10 +107,10 @@
 
 **方式 1：dsh-market 插件市场一键装**（收录后）——在 dsh-market 里搜 `FreeModel Hub` → 安装（市场会优先用 GitHub Release 的预构建 tgz，或直接装仓库源码）。
 
-**方式 2：手动安装 tgz**——到 GitHub Releases 下载 `dsh-free-model-hub-0.6.9.tgz` → 打开 DSH → 插件管理 → 安装本地包（或把包路径交给插件管理工具）。有 `dsh` CLI 时可执行：
+**方式 2：手动安装 tgz**——到 GitHub Releases 下载 `dsh-free-model-hub-0.7.0.tgz` → 打开 DSH → 插件管理 → 安装本地包（或把包路径交给插件管理工具）。有 `dsh` CLI 时可执行：
 
 ```
-dsh plugin --profile <profile> add https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.6.9/dsh-free-model-hub-0.6.9.tgz
+dsh plugin --profile <profile> add https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.7.0/dsh-free-model-hub-0.7.0.tgz
 ```
 
 **方式 3：DSH 官方「发现」页索引源**——插件 → 打开「自定义插件索引」实验开关 → 发现 → 添加索引源 → 填：
@@ -127,7 +127,7 @@ dsh plugin --profile <profile> add github:Allusiro/dsh-free-model-hub
 
 也可以直接把 `https://github.com/Allusiro/dsh-free-model-hub` 发给 DSH 让它安装（纯 JS，无构建步骤、无 npm 运行时依赖）。如果某个宿主把它当成完整 `https://` Git 地址去 `git clone`，那种情况下才需要本机有 Git；推荐用上面的 `github:` 写法或让 DSH 转换。
 
-**方式 5：U 盘 / 拷文件夹**——整个 `FreeModel Hub` 文件夹拷走，在目标电脑按方式 2 安装其中的 `dist\dsh-free-model-hub-0.6.9.tgz` 即可。**必须重新安装插件**：本机 profile 的依赖记录的是本机 `E:` 绝对路径，拷 profile 无效也不该拷。
+**方式 5：U 盘 / 拷文件夹**——整个 `FreeModel Hub` 文件夹拷走，在目标电脑按方式 2 安装其中的 `dist\dsh-free-model-hub-0.7.0.tgz` 即可。**必须重新安装插件**：本机 profile 的依赖记录的是本机 `E:` 绝对路径，拷 profile 无效也不该拷。
 
 安装后：
 

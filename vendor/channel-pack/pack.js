@@ -2,6 +2,7 @@
 // Source: vendor/channel-pack/src (the absorbed free-channel pack; see NOTICE.md).
 // TRAE CN v5 channel bridge (MIT, vendored in ./v5bridge.mjs; see THIRD_PARTY_NOTICES.md).
 import { v5Events, v5Request, v5Status } from './v5bridge.mjs'
+import { flatten, offeredOf, seal, v3Body, v3Headers, v3Parts, V3_PATH } from './agentv3.mjs'
 import { createRequire as __fmhCreateRequire } from 'node:module'
 const require = __fmhCreateRequire(import.meta.url)
 var __create = Object.create;
@@ -40499,7 +40500,7 @@ function traeResponseErrorMessage(status, body) {
   const kind = classifyTraeError(status, body);
   const detail = errorDetail3(body);
   if (kind === "app-rejected") {
-    return `trae: TRAE 上游拒绝了当前请求（${detail}）——已自动尝试 v5 官方通道与旧通道仍被拒绝，请改用其他渠道模型`;
+    return `trae: TRAE 上游拒绝了当前请求（${detail}）——已自动尝试 v3 官方任务通道与 v5 通道仍被拒绝，请改用其他渠道模型`;
   }
   if (kind === "identity") {
     return `trae: 今日 AI 问答次数已达上限（${detail}）——账号绑定有效，请明天再试或更换 TRAE 账号`;
@@ -40510,7 +40511,7 @@ function traeResponseErrorMessage(status, body) {
 }
 function traeStreamErrorMessage(code, message, model) {
   const base = `trae: ${message} (code=${code})`;
-  if (/access_rejected/i.test(message)) return `trae: TRAE 上游拒绝了当前请求（${message}，code=${code}）——已自动尝试 v5 官方通道与旧通道仍被拒绝，请改用其他渠道模型`;
+  if (/access_rejected/i.test(message)) return `trae: TRAE 上游拒绝了当前请求（${message}，code=${code}）——已自动尝试 v3 官方任务通道与 v5 通道仍被拒绝，请改用其他渠道模型`;
   if (code === 4011) return `trae: 今日 AI 问答次数已达上限（${message}）——账号绑定有效，请明天再试或更换 TRAE 账号`;
   if (code === 4008) return `trae: 积分不足（${message}）`;
   if (code !== 4001) return base;
@@ -40557,6 +40558,70 @@ function traeDisplayName(model) {
   }
   return `${model.name} \xB7 ${current}`;
 }
+// ── TRAE CN v3 agent task bridge helpers (MIT, agentv3.mjs) ──────────────────
+let traeV3CallSeq = 0
+function traeV3CallId() { return "call_" + randomBytes(12).toString("hex") + (traeV3CallSeq++).toString(36) }
+function traeV3TokensOf(u) {
+  if (!u || typeof u !== "object") return null
+  const n = (...v) => Number(v.find((x) => x != null) ?? 0) || 0
+  const p = n(u.prompt_tokens, u.input_tokens, u.promptTokens, u.inputTokens)
+  const c = n(u.completion_tokens, u.output_tokens, u.completionTokens, u.outputTokens)
+  if (!p && !c) return null
+  const out = { prompt_tokens: p, completion_tokens: c, total_tokens: n(u.total_tokens, u.totalTokens) || p + c }
+  const read = Math.max(...[u.prompt_tokens_details?.cached_tokens, u.input_tokens_details?.cached_tokens, u.prompt_cache_hit_tokens, u.cached_tokens].map((x) => Number(x) || 0))
+  const write = n(u.prompt_tokens_details?.cache_write_tokens)
+  if (read || write) out.prompt_tokens_details = { cached_tokens: read, ...(write ? { cache_write_tokens: write } : {}) }
+  else {
+    const r = n(u.cache_read_input_tokens, u.cacheReadInputTokens)
+    const w = n(u.cache_creation_input_tokens, u.cacheCreationInputTokens)
+    if (r) out.cache_read_input_tokens = r
+    if (w) out.cache_creation_input_tokens = w
+  }
+  const thought = n(u.reasoning_tokens, u.completion_tokens_details?.reasoning_tokens)
+  if (thought) out.completion_tokens_details = { reasoning_tokens: thought }
+  return out
+}
+// Pass-through TextTools: real tool calls arrive as tool_call events; text-embedded calls are left as text.
+class TraeV3TextTools {
+  constructor(offered) { this.offered = offered }
+  push(text, end = false) { return { text: String(text ?? ""), calls: [], reasoning: "" } }
+}
+async function* traeV3Sse(stream) {
+  const reader = stream.getReader()
+  const dec = new TextDecoder()
+  let buf = "", event = "", data = []
+  const flush = function* () {
+    if (!data.length) return
+    const raw = data.join("\n")
+    data = []
+    let v = raw
+    try { v = JSON.parse(raw) } catch {}
+    yield { event: event || (v && typeof v === "object" ? String(v.event ?? v.type ?? "") : ""), data: v }
+    event = ""
+  }
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buf += dec.decode(value, { stream: true })
+      let i
+      while ((i = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, i).replace(/\r$/, "")
+        buf = buf.slice(i + 1)
+        if (!line) { yield* flush(); continue }
+        if (line.startsWith(":")) continue
+        if (line.startsWith("event:")) { yield* flush(); event = line.slice(6).trim() }
+        else if (line.startsWith("data:")) data.push(line.slice(5).trimStart())
+      }
+    }
+    buf += dec.decode()
+    if (buf.startsWith("data:")) data.push(buf.slice(5).trimStart())
+    yield* flush()
+  } finally {
+    reader.cancel().catch(() => {})
+  }
+}
+
 var TraeAdapter = class extends LlmAdapter3 {
   constructor(options) {
     super();
@@ -40900,6 +40965,18 @@ var TraeAdapter = class extends LlmAdapter3 {
     };
     const body = serializeTraeRequestBody(bodyObj, options.purpose, this.options.logger);
     const sendOnce = async (cred) => {
+      const v3res = await this.sendV3Task(cred, openaiBody, options, route);
+      if (v3res && v3res.response) {
+        const r = v3res.response;
+        // 任务通道也返回 4011 时再试 v5；其它错误（模型被拒/额度/参数等）原样返回。
+        if (r.status === 403) {
+          const peek = await r.clone().text().catch(() => "");
+          if (/4011|access_rejected/i.test(peek)) discardResponseBody(r);
+          else return r;
+        } else {
+          return r;
+        }
+      }
       const v5res = await this.sendV5(cred, openaiBody, options, route);
       if (v5res && !v5res.fallback && v5res.response) return v5res.response;
       return this.send(cred, body, options);
@@ -41026,6 +41103,108 @@ var TraeAdapter = class extends LlmAdapter3 {
     }
   }
   /**
+   * TRAE CN v3 官方任务通道（create_agent_task）。
+   * 2026-12-29 起旧 llm_utils_chat 与 v5/generate 对第三方客户端普遍返回
+   * 4011 access_rejected；官方 3.4.46 客户端改走任务通道。请求体走 agentv3 的
+   * flatten / v3Body / seal，响应事件经 v3Parts 转回本适配器 consumeSse 能读的
+   * output / token_usage / done / error SSE 格式。
+   * 返回 { fallback: true } 表示应回落到 v5 / 旧通道；否则返回 { response }。
+   */
+  async sendV3Task(credential, openaiBody, options, route) {
+    if (this.product.id !== "trae") return { fallback: true };
+    const model = route.meta?.id ?? options.model;
+    const flat = flatten(openaiBody.messages, { sees: true });
+    if (!flat || flat.images.length > 0) return { fallback: true };
+    const dev = {
+      token: credential.access_token,
+      uid: credential.uid,
+      deviceId: traeChatDeviceId(credential),
+      machineId: traeChatMachineId(credential)
+    };
+    const site = {
+      id: "trae-cn",
+      appId: this.product.appId,
+      brand: process.env.DSH_TRAE_V5_BRAND || "ASUS TUF Gaming A15 FA507RM_FA507RM",
+      hosts: { billing: process.env.DSH_TRAE_V5_HOST || "https://api5-normal.mchost.guru" }
+    };
+    const effort = options.reasoningEffort ?? openaiBody.reasoning_effort ?? "";
+    const task = v3Body(openaiBody, dev, model, { conv: "", effort, flat, imageIds: [] });
+    if (!task) return { fallback: true };
+    const sealed = seal(JSON.stringify(task));
+    let res;
+    try {
+      res = await dispatchAttempt(() => this.fetchImpl(site.hosts.billing + V3_PATH, {
+        method: "POST",
+        headers: new Headers(v3Headers(dev, site, sealed)),
+        body: sealed.body,
+        signal: options.signal
+      })).then(checkQueuedResponse);
+    } catch (error) {
+      if (options.signal?.aborted) throw error;
+      if (isTransportError3(error)) {
+        throw new LlmError8(`trae: transport error: ${errorMessage3(error)}`, "TRANSPORT", { cause: error });
+      }
+      throw error;
+    }
+    if (res.status === 404 || res.status === 405) {
+      discardResponseBody(res);
+      return { fallback: true };
+    }
+    if (!res.ok) return { response: res };
+    const tools = Array.isArray(openaiBody.tools) ? openaiBody.tools : [];
+    const source = v3Parts(traeV3Sse(res.body), tools, {
+      tokensOf: traeV3TokensOf,
+      callId: traeV3CallId,
+      TextTools: TraeV3TextTools,
+      offered: offeredOf(openaiBody)
+    });
+    const encoder = new TextEncoder();
+    let closed = false;
+    const stream = new ReadableStream({
+      async start(controller) {
+        const send = (event, data) => {
+          if (closed) return;
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        };
+        let callIndex = 0;
+        let finishReason = "stop";
+        try {
+          for await (const part of source) {
+            if (closed) break;
+            if (part.reasoning) send("output", { reasoning_content: part.reasoning });
+            if (part.text) send("output", { response: part.text });
+            if (part.call) {
+              send("output", { tool_calls: [{ index: callIndex++, id: part.call.id, type: "function", function: { name: part.call.name, arguments: part.call.arguments } }] });
+            }
+            if (part.usage) send("token_usage", part.usage);
+            if (part.finish) finishReason = part.finish;
+            if (part.error) {
+              send("error", { code: typeof part.code === "number" ? part.code : 0, message: String(part.error) });
+              closed = true;
+              try { controller.close(); } catch {}
+              return;
+            }
+          }
+          if (!closed) {
+            send("done", { finish_reason: finishReason });
+            closed = true;
+            try { controller.close(); } catch {}
+          }
+        } catch (error) {
+          if (!closed && !options.signal?.aborted) {
+            send("error", { code: 0, message: error?.message ?? String(error) });
+          }
+          if (!closed) { closed = true; try { controller.close(); } catch {} }
+        }
+      },
+      cancel() {
+        closed = true;
+        try { source.return?.(); } catch {}
+      }
+    });
+    return { response: new Response(stream, { status: 200, headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" } }) };
+  }
+  /**
    * TRAE CN v5 通道（2026-12-26 起 v3 llm_utils_chat / create_agent_task 对
    * 第三方客户端普遍返回 4011 access_rejected；官方 3.4.44 客户端改走
    * api5-normal.mchost.guru/api/agent/v5/generate，密封请求体 + 官方版本头）。
@@ -41035,7 +41214,14 @@ var TraeAdapter = class extends LlmAdapter3 {
     if (this.product.id !== "trae") return { fallback: true };
     const model = route.meta?.id ?? options.model;
     const fn0 = this.channelFor(route.meta);
-    const req = { model, messages: openaiBody.messages, tools: openaiBody.tools };
+    const req = {
+      model,
+      messages: openaiBody.messages,
+      tools: openaiBody.tools,
+      tool_choice: openaiBody.tool_choice,
+      reasoning_effort: options.reasoningEffort ?? openaiBody.reasoning_effort,
+      stream: true
+    };
     const site = {
       id: "trae-cn",
       appId: this.product.appId,

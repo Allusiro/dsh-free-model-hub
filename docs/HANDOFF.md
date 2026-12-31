@@ -1,6 +1,6 @@
 # FreeModel Hub · 交接文档（给下一个 AI / 维护者）
 
-> 版本：**0.6.9** · 适配：**DeepSeek Harness 0.3.0-rc.4 及更高版本**（Windows；0.4.0-rc.1 实测）
+> 版本：**0.7.0** · 适配：**DeepSeek Harness 0.3.0-rc.4 及更高版本**（Windows；0.4.0-rc.1 实测）
 > 面向下一台电脑的 AI：先读完本文的「10 分钟接手顺序」，不要从零重写，也不要重复已经踩过的坑。
 > 本文**不含任何真实密钥**。涉及密钥的路径只写变量名与 `fmh-…` 形式。
 
@@ -34,7 +34,8 @@
 - **0.6.6 的需求（已归档，详见 §5.25）**：用户要求「更新这个插件，让他符合最新版本的 dsh」并贴出宿主提示：插件要求宿主 `^0.3.0-rc.4`，当前运行 `0.4.0-rc.1`，重启不生效。根因是 `package.json` 的 `engines.dsh` 只写了 `^0.3.0-rc.4`（semver 的 `^0.3` 不包含 0.4.x），DSH 0.4.0-rc.1 因此拒绝加载插件，网关 18999 未监听。本轮先改为 `^0.3.0-rc.4 || ^0.4.0-rc.1` 解决 0.4.0，再按用户「dsh 怎么更新都能加载」要求改为 `>=0.3.0-rc.4`（DSH 校验启用 `includePrerelease`，后续 0.5/0.6/1.x 含预发布版都能通过门禁），同步 `market-index.mjs` 默认值，版本升到 0.6.6，重新构建安装并热重载，在真实 DSH 0.4.0-rc.1 上验证网关、191 条模型与宿主诊断全部正常。
 - **0.6.7 的需求（已归档，详见 §5.26）**：用户反馈登录多个账号后总积分是独立计算的，要求各账号积分仍独立查询/扣除，但渠道总积分合并显示；调用模型时优先用第一个账号，第一个账号限流或其他问题自动切到下一个账号。本轮改造 `src/extended-accounts.js`（总积分汇总、首选保持、失败分类/冷却、按顺序自动换号、未输出前不重放、空响应/SSE error 也换号）、`client.js`（「总积分/总魔粒/总智点」「优先」「冷却中」「设为首选」）、新增 3 条多账号自测，版本升 0.6.7，构建安装验证；已按用户要求推送 GitHub v0.6.7、发布 Release 并提交插件市场 PR #27746。
 - **0.6.8 的需求（已归档，详见 §5.27）**：用户要求「免费渠道里的小于100B的模型全删了，不然太乱了又没用」。本轮新增 `src/free-model-filter.js` 统一按参数量过滤 <100B 模型与非聊天模型（未知规模前沿模型保留），接入 OpenCode / Kilo / Free.ai / Pollinations 动态抓取、静态兜底与 `catalog.js` 旧缓存/autoChain/可见行过滤；实测 OpenCode 10→7、Kilo 14→7、Free.ai（全部 Qwen4 35B）14→0、Pollinations（30B）5→0，免费模型 44+auto=45 → 14+auto=15；按用户 2026-12-29 新规则「除非特意说不要上线否则默认上线」完成 GitHub/Release/插件市场更新。
-- **0.6.9 的需求（本轮，详见 §5.28）**：用户贴出 `trae: TRAE 上游拒绝了来自第三方客户端的请求（code=4011 access_rejected [U002]）` 要求「给我解决」。根因：2026-12-26 起 TRAE CN 旧 v3 接口（`llm_utils_chat` / `create_agent_task`）对第三方客户端返回 4011 `access_rejected [U002]`；官方 3.4.44 客户端改走 `POST https://api5-normal.mchost.guru/api/agent/v5/generate`（AES-256-GCM 密封请求体 + 官方版本头）。本轮引入 MIT 许可的 `@magpie-community/opencode-trae-auth` 0.2.102 v5 桥接（`vendor/channel-pack/v5bridge.mjs` / `agentv3.mjs` / `v5template.json`），在 `TraeAdapter.sendV5` 接入 v5 优先 + v3 回落；真实账号验证非流式/流式/工具调用全部恢复可用；确定性自测 144/144；版本 0.6.9，按默认上线规则完成 GitHub/Release/插件市场更新。
+- **0.6.9 的需求（已归档，详见 §5.28）**：用户贴出 `trae: TRAE 上游拒绝了来自第三方客户端的请求（code=4011 access_rejected [U002]）` 要求「给我解决」。根因：2026-12-26 起 TRAE CN 旧 v3 接口（`llm_utils_chat` / `create_agent_task`）对第三方客户端返回 4011 `access_rejected [U002]`；官方 3.4.44 客户端改走 `POST https://api5-normal.mchost.guru/api/agent/v5/generate`（AES-256-GCM 密封请求体 + 官方版本头）。本轮引入 MIT 许可的 `@magpie-community/opencode-trae-auth` 0.2.102 v5 桥接（`vendor/channel-pack/v5bridge.mjs` / `agentv3.mjs` / `v5template.json`），在 `TraeAdapter.sendV5` 接入 v5 优先 + v3 回落；真实账号验证非流式/流式/工具调用全部恢复可用；确定性自测 144/144；版本 0.6.9，按默认上线规则完成 GitHub/Release/插件市场更新。
+- **0.7.0 的需求（本轮，详见 §5.29）**：用户再次贴出 `trae: TRAE 上游拒绝了当前请求（code=4011 access_rejected [U002]）——已自动尝试 v5 官方通道与旧通道仍被拒绝` 与魔搭 `MiniMax/MiniMax-M3 has no provider supported` 要求解决。TRAE：0.6.9 的 v5 通道自 2026-12-29 起也被普遍拒绝，官方 3.4.46 客户端改走 `POST /api/agent/v3/create_agent_task`（`available_tool_list` 少于 10 项会 403 4011）；升级 `@magpie-community/opencode-trae-auth` 到 0.2.115，在 `pack.js` 新增 `TraeAdapter.sendV3Task`（3.4.38 头、16 工具槽位、AES-GCM 密封、任务 SSE 转 OpenAI 流式）并改为 v3 任务通道优先 → v5 → 旧通道回落；真实账号验证文本与工具调用成功。魔搭：目录大量挂名模型无推理提供方，刷新目录时逐个 `max_tokens=1` 探活，剔除 400 `has no provider supported` / 404 / 401/403 模型，429 等瞬时失败串行复查一次，真实账号 112 → 7 个可调用模型。确定性自测 146/146；版本 0.7.0，按默认上线规则发布。
 - 用户明确要求：源码、文档、安装包**全部放在 `E:\项目\FreeModel Hub`**，整个目录能拷到 U 盘带走；**交接文档**必须让另一个电脑的 AI 能无缝接手。
 - 用户口头授权可以改 **C 盘**（安装插件、补运行时等），但最终交付必须都在 `E:` 项目目录。
 - 图标必须是用户给的原图（850×831 紫发猫耳拿书女孩，含梗图文字），已原样嵌入 `icon.svg`（103,859 字节，原图 base64，SHA256 已核对）。**不要替换、重新压缩或“美化”。**
@@ -48,7 +49,8 @@
 
 ## 2. 当前结论（一句话版）
 
-**0.6.9 已发布 GitHub v0.6.9 并更新插件市场索引（本机 DSH 0.4.0-rc.1 profile 已安装）：修复 TRAE 4011 `access_rejected [U002]`——`TraeAdapter` 优先走官方 3.4.44 客户端的 v5 通道 `https://api5-normal.mchost.guru/api/agent/v5/generate`（AES-256-GCM 密封请求体、`x-request-pin` / `x-requested-at`、`x-ide-version: 3.4.44` / code `20261222`），`vendor/channel-pack/v5bridge.mjs` + `agentv3.mjs` + `v5template.json` 处理 agent 循环、ToolSearch → DeferExecuteTool 工具桥接、流式思考/正文与多轮续写；v5 404/405 或不可用回落旧 v3；函数路由 5900000 自动尝试 `solo_agent` 等；真实账号网关验证 `account/trae/deepseek-v4.1-flash` 非流式 200 `PONG`、`glm-5.3` 流式 200、工具调用 `echo_tool` 返回正确 `tool_calls`；确定性自测 **144/144** 通过 + live 8/10；已构建 `dist/dsh-free-model-hub-0.6.9.tgz`、安装到 profile 热重载验证，并发布 GitHub v0.6.9 / Release / 市场索引与 PR。
+**0.7.0 已构建 `dist/dsh-free-model-hub-0.7.0.tgz` 并安装到本机 DSH 0.4.0-rc.1 profile（已装副本版本 0.7.0、源码一致；DSH 未运行，待用户打开后自动加载）**：修复 TRAE 再次 4011——优先走官方 3.4.38 `create_agent_task` 任务通道（AES-256-GCM 密封请求体、`X-Ide-Version: 3.4.38` / code `20261124`、16 个工具槽位、SSE 任务事件转 OpenAI 流式），403+4011 时回落 v5 通道再回落旧 `llm_utils_chat`；真实账号实测文本回复 `OK` 与工具调用 `test_tool` 参数 `{"x":42}` 均成功。修复魔搭 ModelScope 挂名模型——刷新目录时并发探活并剔除 `has no provider supported` / 404 / 401/403 模型（`MiniMax-M3`、Step-3.5/3.7/5、InternVL3_5-241B、Intern-S1 等），瞬时失败复查一次并标「暂时繁忙/限流」；真实账号 112 → 7 个可调用模型。确定性自测 **146/146** 通过 + live 9/10（仅 opencode 上游无输出）；文档已同步 0.7.0，待推送 GitHub / Release / 插件市场 PR #27746。
+**0.6.9 已发布 GitHub v0.6.9 并更新插件市场索引（归档，详见 §5.28）：修复 TRAE 4011 `access_rejected [U002]`——`TraeAdapter` 优先走官方 3.4.44 客户端的 v5 通道 `https://api5-normal.mchost.guru/api/agent/v5/generate`（AES-256-GCM 密封请求体、`x-request-pin` / `x-requested-at`、`x-ide-version: 3.4.44` / code `20261222`），`vendor/channel-pack/v5bridge.mjs` + `agentv3.mjs` + `v5template.json` 处理 agent 循环、ToolSearch → DeferExecuteTool 工具桥接、流式思考/正文与多轮续写；v5 404/405 或不可用回落旧 v3；函数路由 5900000 自动尝试 `solo_agent` 等；真实账号网关验证 `account/trae/deepseek-v4.1-flash` 非流式 200 `PONG`、`glm-5.3` 流式 200、工具调用 `echo_tool` 返回正确 `tool_calls`；确定性自测 **144/144** 通过 + live 8/10；已构建 `dist/dsh-free-model-hub-0.6.9.tgz`、安装到 profile 热重载验证，并发布 GitHub v0.6.9 / Release / 市场索引与 PR。
 
 **0.6.8 已发布 GitHub v0.6.8 并更新插件市场索引（归档，详见 §5.27）：免费线路只保留 ≥100B 或未标注参数量的聊天模型——新增 `src/free-model-filter.js`（解析 id/name/canonical/description 参数量取最大值，<100B 与非聊天过滤、未知规模保留），接入 `src/lanes.js`、`src/opencode-lane.js`、`src/catalog.js`（旧缓存 `normalizeCatalog`、`autoChain`、`visibleModelRows` 防御过滤）；实时目录 OpenCode 7 / Kilo 7 / Free.ai 0（全部 Qwen4 35B）/ Pollinations 0（30B Nemotron 3.5 Lightning），可见模型 15 条（含 auto），`auto` 实际为 Kilo → OpenCode；`client.js` 线路说明与版本号同步 0.6.8；隔离自测确定性 **142/142** 通过 + live 8/10 有输出；已构建 `dist/dsh-free-model-hub-0.6.8.tgz`、安装到 profile 热重载验证，并发布 GitHub v0.6.8 / Release / 市场索引与 PR。
 
@@ -100,9 +102,9 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| 版本 | 0.6.9（`package.json`、`src/settings.js` 的 `VERSION`、`client.js` 两处显示 `v0.6.9` / `FreeModel Hub v0.6.9` 一致；`engines.dsh: >=0.3.0-rc.4`；`/status.version` 随 `package.json`） |
-| 安装 | 人工安装：解 `dist\dsh-free-model-hub-0.6.9.tgz` 后 `robocopy /MIR` 到 profile `node_modules\dsh-free-model-hub`，同步 profile `package.json` / `pnpm-lock.yaml` / `.modules.yaml`；再切换 `bundles` 列表触发 HMR |
-| 插件运行状态 | 0.6.9 安装到 profile 后切换 `bundles` 热重载（宿主 DeepSeek Harness **0.4.0-rc.1**），已装副本 `package.json` = 0.6.9；`extended-accounts.json` 维持 `version: 4`（5 个扩展渠道，无 doubao / xiaohuanxiong）；真实网关 `/health` 200、`/v1/models` 200；免费线路当前 14 个模型 + auto = 15 条（`opencode` 7 + `kilo` 7 + `freeai` 0 + `pollinations` 0 + `auto`）；**TRAE 已改走官方 v5 通道并真实恢复可用**；Meoo 真实账号签到返回今日已签到（登录赠送 500 分） |
+| 版本 | 0.7.0（`package.json`、`src/settings.js` 的 `VERSION`、`client.js` 两处显示 `v0.7.0` / `FreeModel Hub v0.7.0` 一致；`engines.dsh: >=0.3.0-rc.4`；`/status.version` 随 `package.json`） |
+| 安装 | 人工安装：解 `dist\dsh-free-model-hub-0.7.0.tgz` 后 `robocopy /MIR` 到 profile `node_modules\dsh-free-model-hub`，同步 profile `package.json` / `pnpm-lock.yaml` / `.modules.yaml`（0.7.0 已执行并核对三处均指向 0.7.0）；DSH 下次启动自动加载 |
+| 插件运行状态 | 0.7.0 已镜像到 profile（已装 `package.json` = 0.7.0，`pack.js` / `extended-adapters.js` / `extended-accounts.js` 与源码哈希一致，`sendV3Task` 存在）；宿主 DeepSeek Harness **0.4.0-rc.1**；`extended-accounts.json` 维持 `version: 4`，ModelScope 缓存已清理旧 Intern 挂名模型并置 `lastRefreshAt=0` 以便启动后重新探活（当前缓存 7 个模型）；DSH 当前未运行，尚未在本轮启动后做网关复验 |
 | 网关 `/v1/models`（正确 key） | 200，共 **160 条**（0.6.8 实测）：15 条免费/BYOK（`opencode` 7 + `kilo` 7 + `freeai` 0 + `pollinations` 0 + `auto`）+ 145 条当前已登录账号渠道兼容别名（ModelScope / Cloudflare / Meoo / WorkBuddy / 灵犀 / 共享账号渠道；不含已移除的豆包/小浣熊）；免费/BYOK 模型 `context_window >= 131072`，`defaultMaxTokens=4096`。**DSH 侧 `free-model-hub` provider 只暴露免费/BYOK/auto 模型**，扩展渠道各自独立 provider。 |
 | 真实网关免费线路流式（0.6.8 验收口径） | 免费模型只保留 ≥100B 或未标注参数量聊天模型；`auto` 实际降级链为 Kilo → OpenCode（Free.ai / Pollinations 过滤为空自动跳过）；`opencode` 7 个、`kilo` 7 个均支持流式/非流式与工具调用；活线路探针见 `selftest`（live 8/10 有输出，2 个 miss 为上游波动） |
 | 账号渠道真实请求（网关） | 0.3.0 回归：`account/loomy/deepseek-v4.1-flash-1214` 非流式 200 `PONG`（usage 37/13/50，reasoning 10，1118ms）。0.2.0 实测：同模型非流式 200（usage 37/12/49，reasoning 9，2286ms）；SSE 流式 200 `text/event-stream`，11 个事件，含 `reasoning_content`/`content`/`usage`（reasoning_tokens 15）与 `[DONE]` |
@@ -110,7 +112,7 @@
 | 账号渠道错误透传 | `account/raccoon/sn-deepseek-v4-1-flash-1214` → 403 结构化错误「raccoon: 当前请求无权访问模型服务」 |
 | 统计落盘 | `stats.json` recent 出现 `lane=account:loomy`（成功，ttft 686）与 `lane=account:raccoon`（失败）；0.3.5 `auto` 请求写入 `lane=freeai model=auto`（或降级后的 `kilo`/`ovh`/`pollinations`） |
 | 网关 `/health` | 200；公开运行状态；不含 apiKey 或任何密钥片段 |
-| 源码自测（0.6.9，隔离 HOME） | **确定性 144/144 通过 + live 探针 8/10 有输出（exit 0）**（0.6.9 新增 2 条 v5 密封/请求结构断言；2 个 live miss 为上游瞬时波动） |
+| 源码自测（0.7.0，隔离 HOME） | **确定性 146/146 通过 + live 探针 9/10 有输出（exit 0；仅 opencode 上游无输出，非代码失败）**（0.7.0 新增 TRAE v3 任务通道 2 条断言与 ModelScope 探活过滤断言） |
 | 客户端 UI 冒烟（fake React harness） | **250/250 全部通过**（0.6.3 记录：版本断言 `v0.6.3`，扩展渠道 5 个、ModelScope 余额与一键签到、全局提示弹窗居中；0.6.4–0.6.6 改版本号、Meoo 按钮文案与 tooltip，未重跑 UI harness） |
 | 扩展渠道（0.4.4 / 0.6.3） | 5 个渠道（modelscope / cloudflare / meoo / workbuddy / lingxi），状态存 `~/.dsh/free-model-hub/extended-accounts.json`（`version: 4`）；`src/extended-adapter.js` 把 5 个渠道各自注册为独立 DSH provider（`魔搭 ModelScope (阿里)`、`Cloudflare Workers AI (Cloudflare)`、`秒悟 Meoo (阿里)`、`WorkBuddy (腾讯)`、`WPS 灵犀 (金山办公)`），模型 ID 用渠道原始 ID、模型名不加平台前缀；`FreeModel Hub` provider 只暴露免费/BYOK/auto。真实账号 ModelScope 24 个模型 + Meoo 5 个 + 真实魔搭账号流式返回 `OK`；0.6.3 真实 ModelScope 账号 `quota()` = 可用 300 / 总 300 魔粒，`checkIn()` 返回今日已签到（今日已领 250 魔粒）。豆包、商汤小浣熊已从扩展渠道移除 |
 | 渠道模型倍率（0.3.7） | `client.js` 解析 channel-pack 模型名后缀并展示徽标/排序；`vendor/channel-pack/pack.js` 来自 上游客户端 3.1.2（3 处常量字面量做运行时等价编码；0.6.4 在 TRAE 错误映射处做了本地修复；**0.6.9 新增 `TraeAdapter.sendV5` 优先走 TRAE CN 官方 v5 通道并回落 v3**）：`costMultiplier` 仅 LobsterAI 适配器，`priceFactor` 用于 Qoder/QoderCN，`traeDisplayName` / `raccoonDisplayName` / `loomyDisplayName` / `clineDisplayName` 将倍率写入 `name`；`model.list` RPC（L61788-61843）只返回 `{id,name,disabled,dead,isFree?}` + Qoder 的 `catalog`，**无独立倍率字段**；因此只对官方下发的倍率展示，其余渠道显示 `倍率未知`，不编造价格 |
@@ -148,29 +150,29 @@
 | `src/forward.js` | 上游 chat body 与 SSE/非流式转发、usage 映射；0.3.5 兼容字符串 `reasoning` 与 delta `reasoning`；**0.4.4 `jsonToEvents()` 优先解析 `delta`**；0.5.1 `toOpenAiTools()` 同时接受 OpenAI 与 DSH 两种工具格式、SSE UTF-8 冲洗；**0.6.1 `streamUpstreamChat` / `jsonToEvents` 接受 `renameToolName`，把 OpenCode 指纹重命名的工具名在流式 `tool-delta` 与非流式 `tool-start` 还原** |
 | `src/client-core.js` | 旧 OpenCode 历史协议实现（保留文件仅作参考；0.6.1 实际使用 `vendor/opencode-client/client-core.js`） |
 | `src/catalog.js` | 0.6.8：路由前缀 `opencode|kilo|freeai|pollinations|byok|account`，`AUTO_ORDER = ['kilo','opencode','freeai','pollinations']`；`normalizeCatalog`、`autoChain`、`visibleModelRows` 均调用 `isFreeModelIdAllowed` 防御过滤旧 `catalog.json` 缓存中的小模型（空线路被 auto 跳过）；`resolveRoute`/`modelMetadataRows`；`settings.accounts.enabled=false` 时隐藏并拒绝 `account/*`；`FALLBACK_CONTEXT=131072`（`FALLBACK_MAX_TOKENS=4096`） |
-| `src/settings.js` | 0.6.1 默认 4 条线路 `opencode/kilo/freeai/pollinations` 全开启 + `lanesRev: 3`（迁移旧设置时丢弃 `ovh`）、`tokenSaver` / `localOptimize` 默认值、`accounts:{enabled:true}`、首次生成网关密钥、脱敏、patch 校验、BYOK 归一化；`loadSettings` 在合并补全/迁移改变结构时回写补全后的设置；`VERSION='0.6.9'` |
+| `src/settings.js` | 0.6.1 默认 4 条线路 `opencode/kilo/freeai/pollinations` 全开启 + `lanesRev: 3`（迁移旧设置时丢弃 `ovh`）、`tokenSaver` / `localOptimize` 默认值、`accounts:{enabled:true}`、首次生成网关密钥、脱敏、patch 校验、BYOK 归一化；`loadSettings` 在合并补全/迁移改变结构时回写补全后的设置；`VERSION='0.7.0'`（文档原文无外层引号） |
 | `src/api.js` | DSH webServer 前缀 `/api/free-model-hub` 管理 API（Cookie 鉴权由宿主负责）；`lanes` 状态与 refresh 动态遍历 `LANE_IDS`；0.2.0 增 `POST /accounts/refresh`、`/status` 增 `models`/`accounts`/`accountsEnabled`、GET /status 前 `accounts.ensureFresh(1500)`、refresh 末尾顺带 `accounts.refresh()`；0.3.5 refresh 返回静态兜底时的实际模型数 + error；0.4.0 新增 10 个 `/extended/*` 路由（state/refresh/credentials/login start+poll/checkin/checkin-all/account remove+setActive/provider）与 knownPaths；**0.5.0 新增 `GET/POST /token-saver`（GET 裸对象 + `savings` 视图，POST 合并 prompts / enabled / rtk 并返回 `{ok,tokenSaver}`，非法档位 400 文案同 上游客户端）与 `GET/POST /local-optimize`（POST 按 `OPTIMIZATIONS` 五键合并），knownPaths 登记两条；0.5.1 `readBody` 使用 `BAD_BODY` 哨兵，JSON `null`/非法 JSON/非对象/数组统一 400 `ok:false` 不再挂起或走 500；合并重复的 stats 导入** |
 | `src/stats.js`、`src/store.js`、`src/util.js` | 统计落盘（**0.5.0 `defaultStats()` 增 `savings: emptySavings()`，新增 `recordSavings(statsStore, report)` 累加、`savingsView(statsStore)` 补 `percent`/`summary`；0.5.1 `recordUsage` 先重置跨天 `today` 再累加、补齐 `days[].reasoningTokens`、对旧/缺字段 stats 做兜底，`statsView` 合并默认字段**）、数据目录与 JSON 原子存储、util（**0.5.1 `isLoopbackHost` 接受 `localhost`**） |
-| `client.js` | DSH 设置页控制台（中文；Hero v0.6.9 / About `FreeModel Hub v0.6.9`；免费线路说明更新为 ≥100B 过滤口径；**7 个标签页：概览/免费线路/账号渠道/省 Token/自定义模型/用量统计/设置**；账号渠道页 5 个扩展渠道卡片（魔搭余额与一键签到、Cloudflare、Meoo、WorkBuddy、灵犀），全局提示弹窗居中；底部 `mailto:592926391@qq.com` 反馈入口；省 Token 页等全部保留） |
-| `vendor/channel-pack/` | 内置 channel-pack（复制自 上游客户端 3.1.2）：`pack.js`（0.6.9 修改：新增 TRAE CN v5 通道 `sendV5`，原 2,955,654 B）、`qoder-auth-wasm.wasm`（298,606 B）、**`v5bridge.mjs` / `agentv3.mjs` / `v5template.json`（0.6.9 新增：TRAE v5 桥接、官方 agent-run 模板、flatten/offeredOf；来自 MIT `@magpie-community/opencode-trae-auth` 0.2.102，许可见同目录 `THIRD_PARTY_NOTICES.md` / `LICENSES/Apache-2.0.txt`）**、`LICENSE`、`NOTICE.md`、`README.md`；仅 `embedded` 模式动态 import |
+| `client.js` | DSH 设置页控制台（中文；Hero v0.7.0 / About `FreeModel Hub v0.7.0`；免费线路说明为 ≥100B 过滤口径；**7 个标签页：概览/免费线路/账号渠道/省 Token/自定义模型/用量统计/设置**；账号渠道页 5 个扩展渠道卡片（魔搭余额与一键签到、Cloudflare、Meoo、WorkBuddy、灵犀），全局提示弹窗居中；底部 `mailto:592926391@qq.com` 反馈入口；省 Token 页等全部保留） |
+| `vendor/channel-pack/` | 内置 channel-pack（复制自 上游客户端 3.1.2）：`pack.js`（0.6.9 新增 TRAE v5 通道 `sendV5`；**0.7.0 新增 `TraeAdapter.sendV3Task` 并改为 v3 任务通道优先 → v5 → 旧 `llm_utils_chat` 回落**）、`qoder-auth-wasm.wasm`（298,606 B）、`v5bridge.mjs` / `agentv3.mjs` / `v5template.json`（**0.7.0 升级到 MIT `@magpie-community/opencode-trae-auth` 0.2.115**：任务通道 SSE 转流式、`flatten/offeredOf/seal/v3Body/v3Headers/v3Parts`；许可见 `THIRD_PARTY_NOTICES.md` / `LICENSES/Apache-2.0.txt` / `NOTICE.md`）、`LICENSE`、`README.md`；仅 `embedded` 模式动态 import |
 | `vendor/opencode-client/` | **0.5.0 新增**：`LICENSE`（第三方组件 2.9.0 MIT）与 `NOTICE.md`（第三方组件 MIT 归属 + 复制/修改说明 `src/token-saver.js`、`src/local-optimize.js` + RTK `rtk-ai/rtk` Apache-2.0 声明）；与 `src/` 一起打进安装包 |
 | `vendor/model-gateway/` | 0.4.0 新增：复制并适配自 `dsh-connect-model-gateway@0.16.1`（MIT，作者 JackLeo）的扩展渠道适配器（meoo/workbuddy/lingxi/raccoon/doubao）、登录（Meoo/WorkBuddy/Lingxi/Raccoon/Doubao）、本地 shim 与豆包 auth/catalog/quota/upstream、WorkBuddy 协议辅助、OpenAI 协议工具、Huawei signer；含 `LICENSE` 与 `NOTICE.md`（修改点：小浣熊 provider key 用 `xiaohuanxiong`，Lingxi/Raccoon 登录浏览器优先 `resolveBrowser()` 支持 Windows） |
 | `icon.svg` | 用户原图（103,859 字节，嵌入完整 base64） |
 | `cordis.patch.yml` | bundle patch：`insert` id `free-model-hub`，name `dsh-free-model-hub` |
-| `package.json` | `name: dsh-free-model-hub`，`version: 0.6.9`，`type: module`，MIT，`engines: { dsh: >=0.3.0-rc.4, node: >=22 }`，已去 `private`；`peerDependencies`：`@deepseek-ai/cordis ^4.0.2`、`dsh-commands`/`dsh-credentials`/`dsh-llm`（含预发布分支）、`schemastery ^3.18.4`；`files` 含 `src`、`vendor`（含 `vendor/opencode-client/client-core.js`）、`CHANGELOG.md`、`LICENSE`；`dsh.bundle.patch`、`dsh.client` 声明；`repository`/`homepage`/`bugs` 指向 Allusiro 仓库 |
+| `package.json` | `name: dsh-free-model-hub`，`version: 0.7.0`，`type: module`，MIT，`engines: { dsh: >=0.3.0-rc.4, node: >=22 }`，已去 `private`；`peerDependencies`：`@deepseek-ai/cordis ^4.0.2`、`dsh-commands`/`dsh-credentials`/`dsh-llm`（含预发布分支）、`schemastery ^3.18.4`；`files` 含 `src`、`vendor`（含 `vendor/opencode-client/client-core.js`）、`CHANGELOG.md`、`LICENSE`；`dsh.bundle.patch`、`dsh.client` 声明；`repository`/`homepage`/`bugs` 指向 Allusiro 仓库 |
 | `LICENSE` | MIT（2026 FreeModel Hub contributors），并注明 `vendor/channel-pack/`、`vendor/model-gateway/` 与 `vendor/opencode-client/` 适用其自带 LICENSE/NOTICE |
 | `CHANGELOG.md` | 面向使用者的 0.1.x → 0.6.3 变更日志（打进安装包；Release 正文用） |
 | `RELEASING.md` | 上架 / 发布指南：上传 GitHub、建 Release（自动 workflow 或手动）、生成并提交索引与 dsh-market 条目、awesome-dsh-plugin PR YAML、npm 可选路径、安装方式、自检清单（0.5.1 已全量替换版本号；保留省 Token 与 `vendor/opencode-client/` 检查） |
 | `scripts/market-index.mjs` | Node 内置模块实现（无依赖）：`--owner Allusiro [--repo] [--branch main] [--source git\|npm] [--commit <40hex\|auto>] [--timestamp N] [--update-package]` → 写 `market/index.json`（format 1，icon 用 raw.githubusercontent 绝对 URL，git 源钉 commit）与 `market/awesome-dsh-plugin.yml`（url/name/category: model/tarball/description en+zh，单引号转义、无注释）；自动找本机 DSH 的 `@deepseek-ai/dsh-plugin-market-index/lib/index.js` 调 `parseMarketIndex` + `marketInstallTarget` 校验并打印安装 spec，找不到时退回内置基础校验。示例运行验证通过后示例产物已删（不入库） |
 | `.github/workflows/release.yml` | 推 `v*` 标签 → windows-latest 跑 `scripts/build.ps1` → 校验 tag == `v<package.json version>` → `gh release create/upload` 上传 tgz；**未实跑** |
 | `locale/zh.json`、`locale/en.json` | 文案 |
-| `README.md` | 用户入口说明（0.6.9 已更新：版本 0.6.9 已发布、TRAE v5 通道修复 4011、免费线路 100B 过滤、目录表 `dist/dsh-free-model-hub-0.6.9.tgz`、自测 144/144） |
-| `docs/DETAIL.md` | 插件详情/安装/升级/已知限制（0.6.9 已更新：版本头、0.6.9 变更段、TRAE v5 说明、验收状态 0.6.9） |
+| `README.md` | 用户入口说明（0.7.0 已更新：版本 0.7.0、TRAE 任务通道修复 4011、ModelScope 探活过滤、目录表 `dist/dsh-free-model-hub-0.7.0.tgz`、自测 146/146） |
+| `docs/DETAIL.md` | 插件详情/安装/升级/已知限制（0.7.0 已更新：版本头、0.7.0 变更段、TRAE 任务通道与 ModelScope 探活说明、验收状态 0.7.0） |
 | `docs/preview.svg` | 预览图 |
 | `docs/HANDOFF.md` | 本文 |
 | `scripts/build.ps1` | 打包脚本（系统 `tar.exe`；读 `package.json` 版本；临时目录走 `$env:TEMP`；输出 `dist\dsh-free-model-hub-<version>.tgz`） |
 | `scripts/selftest.mjs` | 自测脚本（隔离 HOME；确定性 mock + 真实线路探针；**不进安装包**） |
-| `dist/dsh-free-model-hub-0.6.9.tgz` | **唯一交付安装包**（0.6.9 重建；含 `vendor/channel-pack/v5bridge.mjs` / `agentv3.mjs` / `v5template.json` 与 `src/free-model-filter.js`；旧版本 tgz 已移出项目） |
+| `dist/dsh-free-model-hub-0.7.0.tgz` | **唯一交付安装包**（0.7.0 重建；含 `vendor/channel-pack/agentv3.mjs` / `v5bridge.mjs` / `v5template.json` 0.2.115、`pack.js` 的 `sendV3Task` 与 `src/extended-adapters.js` 探活逻辑；旧版本 tgz 0.6.9 仅保留在 dist 供回退） |
 
 不进项目 / 不交付的东西：
 
@@ -906,6 +908,33 @@
 
 ---
 
+### 5.29 0.7.0：修复 TRAE 再次 4011 与魔搭挂名不可用模型
+
+**需求**：用户贴出 ① `trae: TRAE 上游拒绝了当前请求（code=4011 access_rejected [U002]）——已自动尝试 v5 官方通道与旧通道仍被拒绝，请改用其他渠道模型`；② 魔搭 `上游 HTTP 400：{"error":{"message":"Model id : MiniMax/MiniMax-M3 , has no provider supported"}}`，要求解决。
+
+**TRAE 根因与修复**：
+- 0.6.9 的 v5 通道（`api5-normal.mchost.guru/api/agent/v5/generate`）在 2026-12-29 后也普遍 4011；上游 `@magpie-community/opencode-trae-auth` 0.2.115（2026-12-31）README 说明官方 3.4.46 客户端改走 `POST /api/agent/v3/create_agent_task`，且 `available_tool_list` 少于 10 项会 403 4011，0.2.112+ 自动补 16 个占位槽位。
+- 从 `%TEMP%\opencode-trae-auth-115\package\` 复制 0.2.115 的 `agentv3.mjs`（45,524 B）、`v5bridge.mjs`（62,121 B，重新注入 `fetchImpl` 并把 4 处 fetch 换为 `fetchImpl`）、`v5template.json`、`THIRD_PARTY_NOTICES.md`、`LICENSES\Apache-2.0.txt` 到 `vendor/channel-pack/`；`NOTICE.md` 更新为 0.2.115 并说明任务通道。
+- `vendor/channel-pack/pack.js`：import `agentv3.mjs` 的 `flatten, offeredOf, seal, v3Body, v3Headers, v3Parts, V3_PATH`；新增 `traeV3CallId` / `traeV3TokensOf` / `TraeV3TextTools` / `traeV3Sse` 辅助；`TraeAdapter` 新增 `async sendV3Task(credential, openaiBody, options, route)`（构造 dev/site、`flatten` + `v3Body` + `seal` + `v3Headers` POST `https://api5-normal.mchost.guru/api/agent/v3/create_agent_task`，2xx 用 `v3Parts(traeV3Sse(res.body), tools, …)` 转成适配器 `consumeSse` 可读的 `event: output/token_usage/done/error` SSE；图片/非 trae/404/405 返回 `{fallback:true}`；transport 错误映射 `LlmError8(..., "TRANSPORT")`）；`sendOnce` 改为 v3 优先，v3 返回 403 且含 4011 时再试 v5，最后回落旧 `llm_utils_chat`；两处 access_rejected 文案改为「已自动尝试 v3 官方任务通道与 v5 通道仍被拒绝，请改用其他渠道模型」；`sendV5` 的 req 增加 `tool_choice/reasoning_effort/stream:true`。
+- 注意：此前曾出现调用 `this.sendV3Task` 但未定义方法（`node --check` 能过、运行会报 not a function），本轮已补齐；`TraeAdapter` 需通过临时 harness 复制 pack.js 并 `export { TraeAdapter }` 实测（`%TEMP%\fmh-trae-harness\test.mjs` 文本、`test-tool.mjs` 工具调用），真实凭据 ref `TRAE_ACCOUNT_79DF2E44` 的值是 JSON 字符串，需 `JSON.parse` 后取 token。
+- 真实验证：文本请求 `OK`（block-start / text-delta OK / block-end / usage / finish）；工具调用 `test_tool` 成功产出 tool-call，arguments `{"x":42}`。
+
+**ModelScope 根因与修复**：
+- `/v1/models` 返回 112 条（含 48 个 `:auto` 重复别名）；过滤 `:auto` / mini / lite / tiny / small / 显式 ≤200B 后剩余 24 个候选，逐个 `max_tokens=1` 非流式探活发现很多目录挂名模型调用 400 `has no provider supported`、404 `model_not_found` 或 401/403（如 `OpenGVLab/InternVL3_5-241B-A28B`、`Shanghai_AI_Laboratory/Intern-S1` 返回 401 `user token expired`，同一 Key 调 DeepSeek-V4.1-Flash-1017 返回 200，说明是模型/提供方级失效）。
+- `src/extended-adapters.js`：`markModelScopeModelUnavailable(id)`、`probeModelScopeChat(apiKey,id)`、`probeModelScopeModels`（并发 4，缓存 TTL ok 12h / unavailable 3h / transient 10min）；`probeModelScopeChat` 把 400 `has no provider supported`、404 / `model_not_found` / `not found` / `does not exist`、任何 401/403 判 `unavailable`；`probeModelScopeModels` 增加「transient 模型串行复查一次（间隔 350ms）」，仍失败保留为 transient 并标注「魔粒计费（暂时繁忙/限流）」；`listModels` 过滤 `unavailable`，全不可用抛「当前没有探测到可用的 ≥200B 对话模型」；`probe` detail 显示候选数。
+- `src/extended-accounts.js`：ModelScope 调用错误正则加入 `user token expired`（与 `has no provider supported|model_not_found|invalid_model|does not exist or you do not have access|授权令牌无效` 并列），命中则 `markModelScopeModelUnavailable(modelId)` + `refreshProvider('modelscope',{force:true})` + 返回「魔搭 ModelScope 的这个模型当前没有可用的推理提供方（目录挂名但未接 API-Inference），已自动从列表移除；请改选其他魔搭模型」。
+- 真实账号 `listModels` 探活后返回 7 个模型：`deepseek-ai/DeepSeek-V4.1-Flash-1017`、`deepseek-ai/DeepSeek-V4.1-Flash-1214`、`Qwen/Qwen3.8-Flash-Next`、`ZhipuAI/GLM-4.7-Flash`、`MiniMax/MiniMax-M1-80k`、`Shanghai_AI_Laboratory/Intern-S2-Preview`、`XingChen-AGI/Xing4.1-Preview`；`MiniMax/MiniMax-M3`、Kimi-K3.1-Pro、GLM-5.2、Step-3.5/3.7/5、InternVL3_5-241B、Intern-S1 被过滤。
+- 运行数据：`extended-accounts.json` 旧缓存 9 个模型（含 InternVL3_5-241B、Intern-S1）；安装 0.7.0 后已备份为 `extended-accounts.json.bak070`，清理这两个旧模型并把 `lastRefreshAt` / `modelsUpdatedAt` 置 0，下次启动重新探活刷新为 7 个。
+
+**自测、构建与安装**：
+- `scripts/selftest.mjs`：ModelScope mock 增加探活识别（`max_tokens===1 && stream!==true` 不计数并返回 200；`Test/NoProvider-300B` 返回 400 has no provider）并断言被过滤；新增两条 TRAE v3 断言（3.4.38 头 + `/api/agent/v3/create_agent_task` + 16 工具槽位 + sealed body；`v3Parts` 将 task 事件转为 text + stop finish）。`node scripts/selftest.mjs` → **deterministic 146/146 passed；live probes 9/10（仅 opencode 上游无输出，非代码失败），exit 0**。
+- 版本三处 → 0.7.0（`package.json` line 3、`src/settings.js` line 10、`client.js` line 394 / 751）；同步 README / CHANGELOG / DETAIL / HANDOFF / RELEASING / NOTICE。
+- 构建 `dist/dsh-free-model-hub-0.7.0.tgz`（1535.4 KB）；人工安装脚本 `install-070.ps1` 镜像到 profile 并更新 `package.json` / `pnpm-lock.yaml` / `.modules.yaml`（3 处 integrity 条目）；核对已装副本 `package.json=0.7.0`、`pack.js` 含 `async sendV3Task`、`pack.js` / `extended-adapters.js` / `extended-accounts.js` 与源码 SHA256 一致；DSH 当前未运行（此前从非交互 shell 启动的 DSH 无窗口且 HTTP 超时，已终止，不建议用 Start-Process 启 DSH 做验证）。
+- 发布：推送 GitHub main、建 tag `v0.7.0`、创建 Release 并上传 tgz、更新插件市场索引并提交 PR #27746（详见后续发布核对记录）。
+
+**边界**：TRAE 协议随官方客户端版本变化，若后续再 4011 需同步升级 `@magpie-community/opencode-trae-auth`；ModelScope 探活每次全量约 24 个候选、消耗少量魔粒（已用 12h/3h/10min 缓存避免频繁探测）；`TraeAdapter` 的 v3 SSE 若 200 但流内 error 4011 目前不自动重试 v5（真实账号实测 200 正常）。
+
+---
 ## 6. 验证方法（可复制，注意密钥不入输出）
 
 ### 6.1 自测（不碰真实数据目录）

@@ -16,7 +16,7 @@ import {
   EXTENDED_PROVIDER_IDS,
   isExtendedProvider,
 } from './extended-providers.js'
-import { createModelScopeAdapter, createCloudflareAdapter } from './extended-adapters.js'
+import { createModelScopeAdapter, createCloudflareAdapter, markModelScopeModelUnavailable } from './extended-adapters.js'
 import { createMeooAdapter } from '../vendor/model-gateway/adapters/meoo.js'
 import { createWorkBuddyAdapter } from '../vendor/model-gateway/adapters/workbuddy.js'
 import { createLingxiAdapter } from '../vendor/model-gateway/adapters/lingxi.js'
@@ -1395,6 +1395,12 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
       if (provider === 'meoo' && /当前仅支持配置模型|MODEL_NOT_SUPPORTED|model[_ ]not[_ ]supported|不支持.{0,6}模型/i.test(rawMessage)) {
         void refreshProvider('meoo', { force: true }).catch(() => {})
         surfaced = new Error('秒悟 Meoo 当前账号不支持这个模型，已自动刷新可用模型目录，请重新选择列表中的模型')
+        if (typeof error?.status === 'number') surfaced.status = error.status
+      } else if (provider === 'modelscope' && /has no provider supported|model_not_found|invalid_model|user token expired|does not exist or you do not have access|授权令牌无效/i.test(rawMessage)) {
+        // 魔搭目录里挂名但当前没有推理提供方的模型：标记不可用并刷新目录，立刻从模型列表移除。
+        markModelScopeModelUnavailable(modelId)
+        void refreshProvider('modelscope', { force: true }).catch(() => {})
+        surfaced = new Error('魔搭 ModelScope 的这个模型当前没有可用的推理提供方（目录挂名但未接 API-Inference），已自动从列表移除；请改选其他魔搭模型')
         if (typeof error?.status === 'number') surfaced.status = error.status
       } else if (!error?.failoverSummary && isTransientUpstreamError(error)) {
         surfaced = new Error(`${rawMessage}（已自动重试 ${MAX_ATTEMPTS - 1} 次仍失败，上游暂时繁忙，请稍后再试）`)

@@ -370,6 +370,28 @@ async function main() {
       && decoded?.run_context?.agent?.function === 'solo_agent'
       && decoded?.input?.user_message?.messages?.[0]?.text_content?.includes('hello v5')
       && decoded?.run_context?.capabilities?.mcp_tool_names?.client?.[0] === 'lookup')
+
+    const flat = v3.flatten(req.messages, { sees: true })
+    const v3task = v3.v3Body(req, dev, 'deepseek-v4.1-flash', { flat, imageIds: [] })
+    const v3sealed = v3.seal(JSON.stringify(v3task))
+    const v3headers = v3.v3Headers(dev, site, v3sealed)
+    const v3decoded = JSON.parse(v3.unseal(v3sealed.body, v3sealed.pin, v3sealed.at))
+    check('v3 agent task targets create_agent_task with 3.4.38 headers, 16 tool slots and sealed body',
+      v3.V3_PATH === '/api/agent/v3/create_agent_task'
+      && v3headers['X-Ide-Version'] === '3.4.38' && v3headers['X-Ide-Version-Code'] === '20261124'
+      && Array.isArray(v3decoded.available_tool_list) && v3decoded.available_tool_list.length === 16
+      && JSON.stringify(v3decoded.user_input).includes('hello v5'),
+      `path=${v3.V3_PATH} ver=${v3headers['X-Ide-Version']} tools=${v3decoded.available_tool_list?.length}`)
+    const v3events = (async function* () {
+      yield { event: 'output', data: { response: 'hi ' } }
+      yield { event: 'output', data: { response: 'there' } }
+      yield { event: 'turn_completion', data: { finish_reason: 'stop' } }
+    })()
+    const v3parts = []
+    for await (const part of v3.v3Parts(v3events, [], { tokensOf: () => null, callId: () => 'call_1', TextTools: class { push(t) { return { text: t, calls: [] } } } })) v3parts.push(part)
+    check('v3Parts converts agent task events to text + stop finish',
+      v3parts.some(p => p.text === 'hi ') && v3parts.some(p => p.text === 'there') && v3parts.some(p => p.finish === 'stop'),
+      JSON.stringify(v3parts))
   }
 
   section('management API — status / settings')
@@ -955,18 +977,26 @@ async function main() {
       if (u.startsWith('https://api-inference.modelscope.cn/v1/models')) {
         return new Response(JSON.stringify({ object: 'list', data: [
           { id: 'Qwen/Qwen3-Test' }, { id: 'deepseek-ai/DeepSeek-Test' }, { id: 'Qwen/Qwen3.5-397B-A17B' },
+          { id: 'Test/NoProvider-300B' },
           { id: 'Qwen/Qwen3-Test:auto' }, { id: 'deepseek-ai/DeepSeek-Test:auto' },
           { id: 'Qwen/Qwen3.5-27B' }, { id: 'Qwen/Qwen4-35B-A3B' },
           { id: 'BAAI/bge-embedding' },
         ] }), { status: 200, headers: { 'content-type': 'application/json' } })
       }
       if (u === 'https://api-inference.modelscope.cn/v1/chat/completions') {
+        let msBody = {}
+        try { msBody = JSON.parse(init.body || '{}') } catch { /* ignore */ }
+        // 目录探活（max_tokens=1 非流式）不计入真实请求的重试次数。
+        if (msBody.max_tokens === 1 && msBody.stream !== true) {
+          if (msBody.model === 'Test/NoProvider-300B') {
+            return new Response(JSON.stringify({ error: { message: 'Model id : Test/NoProvider-300B , has no provider supported' } }), { status: 400, headers: { 'content-type': 'application/json' } })
+          }
+          return new Response(JSON.stringify({ id: 'chatcmpl-ms-probe', object: 'chat.completion', choices: [{ index: 0, message: { role: 'assistant', content: 'OK' }, finish_reason: 'stop' }] }), { status: 200, headers: { 'content-type': 'application/json' } })
+        }
         msChatAttempts += 1
         if (msChatAttempts === 1) {
           return new Response(JSON.stringify({ error: { code: 'Throttling.ServiceOverloaded', message: 'model serving temporarily overloaded' } }), { status: 429, headers: { 'content-type': 'application/json' } })
         }
-        let msBody = {}
-        try { msBody = JSON.parse(init.body || '{}') } catch { /* ignore */ }
         if (msBody.stream === true && msBody.model === 'deepseek-ai/DeepSeek-Test') {
           // 复刻魔搭真实 SSE：delta 与空占位 message 同时存在。
           const sse = [
@@ -1044,6 +1074,7 @@ async function main() {
         && msView?.quota?.remaining === 100 && msView?.quota?.total === 300
         && msView.models.some(m => m.id === 'Qwen/Qwen3-Test')
         && msView.models.some(m => m.id === 'Qwen/Qwen3.5-397B-A17B')
+        && !msView.models.some(m => m.id === 'Test/NoProvider-300B')
         && !msView.models.some(m => /embedding|:auto$|27B|35B/i.test(m.id))
         && msView.models.every(m => m.contextWindow >= 131072),
         JSON.stringify({ status: addMs.status, state: msView?.state, count: msView?.modelCount, quota: msView?.quota, ids: msView?.models?.map(m => m.id) }))

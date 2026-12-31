@@ -2,6 +2,15 @@
 
 本文件记录面向使用者的主要变更；每版的完整实现、调试与实测记录见 `docs/HANDOFF.md`。
 
+## 0.7.0 (2026-12-31)
+
+修复 TRAE 再次 4011 与魔搭 ModelScope 不可用模型：
+
+- **TRAE 官方任务通道**：2026-12-29 起 v5 通道也对第三方客户端普遍返回 `4011 access_rejected [U002]`，官方 3.4.46 客户端改用 `POST /api/agent/v3/create_agent_task`（且 `available_tool_list` 少于 10 项会 403 4011）。引入 MIT 许可的 `@magpie-community/opencode-trae-auth` **0.2.115** 的 `agentv3.mjs` / `v5bridge.mjs` / `v5template.json`（许可说明同步更新到 `NOTICE.md`、`THIRD_PARTY_NOTICES.md`），在 `TraeAdapter` 新增 `sendV3Task`：AES-256-GCM 密封请求体、`X-Ide-Version: 3.4.38` / code `20261124`、自动补足 16 个工具占位槽位，再把 `create_agent_task` 的 SSE 任务事件转成 OpenAI 流式事件（正文、思考、工具调用、用量、结束原因、错误）；`sendOnce` 改为 v3 任务通道优先，任务通道 403+4011 时自动回落 v5 通道，再回落旧 `llm_utils_chat`；错误提示更新为「已自动尝试 v3 官方任务通道与 v5 通道仍被拒绝，请改用其他渠道模型」。
+- **魔搭 ModelScope 真实模型探测**：`/v1/models` 目录里很多模型只是挂名（无推理提供方），调用报 `has no provider supported`、`model_not_found` 或单模型 401/403（如 `MiniMax/MiniMax-M3`、Step-3.5/3.7/5、InternVL3_5-241B、Intern-S1）。适配器新增 `probeModelScopeChat` / `probeModelScopeModels` / `markModelScopeModelUnavailable`：刷新目录时并发 4 个逐个 `max_tokens=1` 非流式探活，400 `has no provider supported` / 404 / 任何 401/403 判不可用并剔除，429/5xx 等瞬时失败串行复查一次（间隔 350ms），仍失败则保留并标注「暂时繁忙/限流」；结果缓存 12h（可用）/3h（不可用）/10min（瞬时）；调用时撞到不可用错误会立即标记并强制刷新目录，返回中文提示。真实账号目录 112 条 → 探活后 7 个可调用模型。
+- **验证**：真实 TRAE 账号经适配器验证 `create_agent_task` 文本回复（`OK` + usage）与工具调用（`test_tool` 参数 `{"x":42}`）均成功；真实魔搭账号 `listModels` 返回 7 个模型（DeepSeek-V4.1-Flash-1017/1214、Qwen3.8-Flash-Next、GLM-4.7-Flash、MiniMax-M1-80k、Intern-S2-Preview、Xing4.1-Preview），MiniMax-M3 / Step / Intern-S1 / InternVL3_5-241B 均被剔除；确定性自测 **146/146 通过**（新增 TRAE v3 请求头/16 工具槽位/事件转换 2 条与 ModelScope 探活过滤断言）；版本号三处 → 0.7.0。
+- **发布**：构建 `dist/dsh-free-model-hub-0.7.0.tgz`，安装到本机 DSH profile 并同步 `package.json` / lockfile；推送 GitHub、创建 Release v0.7.0、更新插件市场 PR。
+
 ## 0.6.9 (2026-12-29)
 
 修复 TRAE（字节）`4011 access_rejected [U002]`，真实恢复可用：

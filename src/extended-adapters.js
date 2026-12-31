@@ -84,6 +84,97 @@ export function isVisibleModelScopeModel(id) {
   return true
 }
 
+// ModelScope /v1/models 只给模型目录，不等于有推理提供方；实际调用可能 400
+// "has no provider supported"。首次见到/超过 TTL 的模型用 max_tokens=1 探活，
+// 把确定不可用的模型从列表里过滤掉（成功探活仅消耗约 1 魔粒，并有缓存）。
+const MS_PROBE_TTL_OK_MS = 12 * 60 * 60 * 1000
+const MS_PROBE_TTL_UNAVAILABLE_MS = 3 * 60 * 60 * 1000
+const MS_PROBE_TTL_TRANSIENT_MS = 10 * 60 * 1000
+const msAvailabilityCache = new Map()
+
+function msKeyHash(apiKey) {
+  let h = 2166136261
+  const s = String(apiKey || '')
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i)
+    h = Math.imul(h, 16777619)
+  }
+  return (h >>> 0).toString(36)
+}
+
+function msCacheKey(apiKey, id) {
+  return `${msKeyHash(apiKey)}|${id}`
+}
+
+/** 请求时撞到「无 provider」等确定不可用错误：把该模型标记为不可用，下一次目录刷新即移除。 */
+export function markModelScopeModelUnavailable(id) {
+  const suffix = `|${String(id || '')}`
+  if (!id) return
+  const now = Date.now()
+  for (const key of msAvailabilityCache.keys()) {
+    if (key.endsWith(suffix)) msAvailabilityCache.set(key, { state: 'unavailable', at: now })
+  }
+}
+
+async function probeModelScopeChat(apiKey, id) {
+  try {
+    const response = await fetch(`${MODELSCOPE_BASE}/chat/completions`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ model: id, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1, stream: false }),
+      signal: timeoutSignal(20000),
+    })
+    const text = await response.text().catch(() => '')
+    if (response.ok) return 'ok'
+    if (response.status === 400 && /has no provider supported/i.test(text)) return 'unavailable'
+    if (response.status === 404 && /model_not_found|not found|does not exist/i.test(text)) return 'unavailable'
+    // 目录读取已经验证过 API Key 有效；单个模型返回 401/403（例如上游提供方
+    // 报 user token expired / invalid_model）说明该模型当前不可调用，直接过滤。
+    if (response.status === 401 || response.status === 403) return 'unavailable'
+    return 'transient'
+  } catch {
+    return 'transient'
+  }
+}
+
+function msProbeTtl(state) {
+  return state === 'ok' ? MS_PROBE_TTL_OK_MS : state === 'unavailable' ? MS_PROBE_TTL_UNAVAILABLE_MS : MS_PROBE_TTL_TRANSIENT_MS
+}
+
+async function probeModelScopeModels(apiKey, ids) {
+  const states = new Map()
+  const now = Date.now()
+  const queue = []
+  for (const id of ids) {
+    const cached = msAvailabilityCache.get(msCacheKey(apiKey, id))
+    if (cached && now - cached.at < msProbeTtl(cached.state)) {
+      states.set(id, cached.state)
+    } else {
+      queue.push(id)
+    }
+  }
+  let cursor = 0
+  const worker = async () => {
+    while (cursor < queue.length) {
+      const id = queue[cursor++]
+      const state = await probeModelScopeChat(apiKey, id)
+      msAvailabilityCache.set(msCacheKey(apiKey, id), { state, at: Date.now() })
+      states.set(id, state)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, queue.length) }, () => worker()))
+  // 并发探活时个别模型会瞬时 429，复查一次，避免把「无提供方（400）」误当繁忙留下。
+  const retry = []
+  for (const [id, state] of states) if (state === 'transient') retry.push(id)
+  for (const id of retry) {
+    await new Promise(resolve => setTimeout(resolve, 350))
+    const state = await probeModelScopeChat(apiKey, id)
+    msAvailabilityCache.set(msCacheKey(apiKey, id), { state, at: Date.now() })
+    states.set(id, state)
+  }
+  return states
+}
+
 function modelScopeWebHeaders(apiKey, extra = {}) {
   return {
     Cookie: `m_session_id=${apiKey}`,
@@ -216,7 +307,7 @@ export function createModelScopeAdapter() {
       return {
         state: 'signed-in',
         accountName: 'ModelScope API',
-        detail: usable.length > 0 ? `已连接，目录 ${usable.length} 个可用模型` : '已连接（暂未发现超过 200B 的对话模型）',
+        detail: usable.length > 0 ? `已连接，目录 ${usable.length} 个候选模型` : '已连接（暂未发现超过 200B 的对话模型）',
       }
     },
 
@@ -236,9 +327,11 @@ export function createModelScopeAdapter() {
     },
 
     async listModels(credential) {
+      const apiKey = String(credential && credential.apiKey || '').trim()
+      if (!apiKey) throw authError('缺少 ModelScope 访问令牌')
       const data = await requestModels(credential)
       const seen = new Set()
-      const models = []
+      const candidates = []
       const items = data
         .filter(item => item && isVisibleModelScopeModel(item.id))
         .sort((a, b) => {
@@ -250,16 +343,25 @@ export function createModelScopeAdapter() {
         const id = String(item.id || '').trim()
         if (!id || seen.has(id)) continue
         seen.add(id)
+        candidates.push(item)
+      }
+      // 逐个探活：把「目录里有、实际没有推理提供方」的模型过滤掉（结果有缓存）。
+      const availability = await probeModelScopeModels(apiKey, candidates.map(item => String(item.id).trim()))
+      const models = []
+      for (const item of candidates) {
+        const id = String(item.id || '').trim()
+        const state = availability.get(id) || 'transient'
+        if (state === 'unavailable') continue
         models.push({
           id,
           name: id.split('/').pop() || id,
           contextWindow: normalizeContext(item.context_window || item.contextWindow || item.max_context_length),
           maxTokens: 8192,
-          note: '魔粒计费',
+          note: state === 'transient' ? '魔粒计费（暂时繁忙/限流）' : '魔粒计费',
         })
         if (models.length >= 120) break
       }
-      if (models.length === 0) throw new Error('ModelScope 没有返回超过 200B 的可用对话模型')
+      if (models.length === 0) throw new Error('ModelScope 当前没有探测到可用的 ≥200B 对话模型（目录里挂名但无推理提供方的模型已过滤）')
       return { models, credential }
     },
 

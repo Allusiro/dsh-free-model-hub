@@ -25,17 +25,19 @@
 从安装它的 profile 的 `node_modules` 取；缺少时渠道包整体降级（`/summary.channels`
 报告 `state: "failed"` 与原因），免费车道不受影响。
 
-## TRAE CN v5 通道（0.6.9）
+## TRAE CN 任务通道与 v5 通道（0.7.0）
 
-2026-12-26 起 TRAE CN 的旧 v3 接口（`/api/agent/v3/llm_utils_chat` 与
-`/api/agent/v3/create_agent_task`）会对第三方客户端返回 `4011 access_rejected [U002]`，
-而官方 3.4.44 客户端改走 `api5-normal.mchost.guru/api/agent/v5/generate`。
-本插件在 `vendor/channel-pack/v5bridge.mjs`、`agentv3.mjs`、`v5template.json`
+2026-12-26 起 TRAE CN 的旧 v3 接口（`/api/agent/v3/llm_utils_chat`）对第三方客户端返回
+`4011 access_rejected [U002]`，0.6.9 临时改走 v5；2026-12-29 起 v5 也普遍 4011，
+官方 3.4.46 客户端改走 `POST /api/agent/v3/create_agent_task`（且 `available_tool_list`
+少于 10 项会 403 4011，0.2.112+ 自动补 16 个占位槽位）。
+本插件在 `vendor/channel-pack/agentv3.mjs`、`v5bridge.mjs`、`v5template.json`
 引入 MIT 许可的 [@magpie-community/opencode-trae-auth](https://www.npmjs.com/package/@magpie-community/opencode-trae-auth)
-（0.2.102）的 v5 桥接实现，并在 `pack.js` 的 `TraeAdapter.sendV5` 接入：
-v5 请求体按官方客户端方式 AES-256-GCM 密封、带 `x-ide-version: 3.4.44` 等版本头，
-支持工具调用（ToolSearch → DeferExecuteTool）、流式输出、多轮续写与错误回落；
-v5 404/405 或不可用时回落到原 v3 通道。
+（**0.2.115**）的任务通道与 v5 桥接实现，并在 `pack.js` 的 `TraeAdapter.sendV3Task` /
+`sendV5` 接入：优先 `create_agent_task`（AES-256-GCM 密封请求体、`x-ide-version: 3.4.38` /
+code `20261124`、16 个工具槽位，SSE 任务事件转 OpenAI 流式输出，支持文本、推理与工具调用）；
+任务通道返回 4011 时回落 v5（AES-256-GCM 密封、`x-ide-version: 3.4.44`），再回落旧
+`llm_utils_chat` 通道。
 
 该包为 MIT；其中 `agentv3.mjs` 部分来自 MIT 的
 [shuishuipingan/trae2api-hub](https://github.com/shuishuipingan/trae2api-hub)，
