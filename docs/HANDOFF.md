@@ -966,7 +966,7 @@
 - 真实启动浏览器验证：`startKemengLogin()` 启动 Edge 打开 `https://api456.me/sign-in`（约 8.27s 返回 verificationUri），2.5s 后 `pollKemengLogin` 返回 `{done:false}`，`cancelKemengLogin` 清理成功，未残留 `fmh-kemeng-*` 浏览器进程或临时目录。
 - 尚未完成：真实可萌账号登录后读取余额与今日签到状态（需用户在面板点登录操作）；本轮不改动 DSH 运行进程。
 - 版本号三处 → 0.8.0；文档 README / CHANGELOG / DETAIL / HANDOFF / RELEASING 同步；构建 `dist/dsh-free-model-hub-0.8.0.tgz` 并安装到本机 DSH profile（镜像 + 同步 profile package.json / pnpm-lock.yaml / .modules.yaml，核对已装副本版本与源码 SHA256）。
-- 发布：按 2026-12-29 默认上线规则推送 GitHub main、创建 Release v0.8.0 并上传 tgz、更新市场索引（`market/index.json` / `market/awesome-dsh-plugin.yml`）并更新插件市场 PR。
+- 发布：按 2026-12-29 默认上线规则完成——GitHub main 代码/文档提交 `3113bf13733c6c3703af21e444aef2be1ff84721`，市场索引提交 `d238515d7ea1fe46b44e2f20d862333b69e4d63a`（tag `v0.8.0`），创建 Release v0.8.0；Actions Release workflow success 并重建附件 1,603,399 B，已下载校验 `package.json=0.8.0`、`src/kemeng.js` 存在；插件市场 PR **#28489** 已更新为 `Update Allusiro/dsh-free-model-hub to v0.8.0`（head `Allusiro:update-free-model-hub-0.7.0` 分支，commit `5138c3fd13a3b0373bd47c73b966d00ce3e8af20`，open / mergeable）。
 
 **边界**：可萌签到不能自动完成（Cloudflare Turnstile 强制校验），不要在 UI 或文档里宣称能一键签到；可萌不提供模型，不要往模型选择器里塞空卡片；api456 网络偶发重置受本机链路影响，重试只能缓解不能保证 100%；真实账号登录态尚未实测，发布说明需如实标注。
 
