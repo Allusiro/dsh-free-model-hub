@@ -7,7 +7,7 @@
 import crypto from 'node:crypto'
 import { deepClone, normalizeBaseUrl, slugify } from './util.js'
 
-export const VERSION = '0.7.0'
+export const VERSION = '0.8.0'
 export const SETTINGS_NS = 'settings.freeModelHub'
 
 export const LANE_IDS = ['opencode', 'kilo', 'freeai', 'pollinations']

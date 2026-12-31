@@ -931,10 +931,12 @@ async function main() {
       && provMod.parseAccountModelId('account/modelscope/Qwen/Qwen3-Test')?.model === 'Qwen/Qwen3-Test')
 
     const initExt = await invokeApi(handler, 'GET', '/api/free-model-hub/extended/state')
-    check('GET /extended/state lists 5 providers (removed 豆包 and 商汤小浣熊)', initExt.status === 200
-      && initExt.json?.state?.providers?.length === 5
+    check('GET /extended/state lists 6 providers (includes 可萌中转站)', initExt.status === 200
+      && initExt.json?.state?.providers?.length === 6
       && initExt.json.state.providers.every(p => p.state === 'unconfigured' && Array.isArray(p.accounts) && Array.isArray(p.models))
-      && ['modelscope', 'cloudflare', 'meoo', 'workbuddy', 'lingxi'].every(id => initExt.json.state.providers.some(p => p.id === id))
+      && ['modelscope', 'cloudflare', 'meoo', 'workbuddy', 'lingxi', 'kemeng'].every(id => initExt.json.state.providers.some(p => p.id === id))
+      && initExt.json.state.providers.find(p => p.id === 'kemeng')?.claimMode === 'manual'
+      && initExt.json.state.providers.find(p => p.id === 'kemeng')?.actionUrl === 'https://api456.me/profile'
       && !initExt.json.state.providers.some(p => ['doubao', 'xiaohuanxiong'].includes(p.id)),
       `status=${initExt.status}`)
 
@@ -1227,6 +1229,129 @@ async function main() {
         && rmCf.json?.state?.providers?.find(p => p.id === 'cloudflare')?.modelCount === 0)
     } finally {
       globalThis.fetch = realFetch
+    }
+  }
+
+  section('可萌中转站 — 签到状态/余额读取与人工签到入口（0.8.0）')
+  {
+    const { createExtendedAccounts } = await import('../src/extended-accounts.js')
+    const kmMod = await import('../src/kemeng.js')
+    check('可萌 Cookie 工具只保留 api456.me 域并合并 Set-Cookie',
+      kmMod.buildKemengCookieHeader([
+        { name: 'session', value: 'abc', domain: '.api456.me' },
+        { name: 'new_api_has_session', value: '1', domain: 'api456.me' },
+        { name: 'other', value: 'x', domain: 'example.com' },
+      ]) === 'session=abc; new_api_has_session=1'
+      && kmMod.mergeKemengCookies('session=old; a=1', ['session=new; Path=/; HttpOnly'])
+        === 'session=new; a=1')
+
+    const prevHome = process.env.FREE_MODEL_HUB_HOME
+    const kmHome = path.join(os.tmpdir(), `fmh-selftest-kemeng-${Date.now()}`)
+    process.env.FREE_MODEL_HUB_HOME = kmHome
+    const realFetch = globalThis.fetch
+    const kmToday = new Date(Date.now() + 8 * 3600 * 1000).toISOString().slice(0, 10)
+    let refreshCalls = 0
+    let checkinPosts = 0
+    let checkedIn = false
+    let tokenSeq = 0
+    let ext = null
+    const jsonResponse = (obj, status = 200) => new Response(JSON.stringify(obj), {
+      status, headers: { 'content-type': 'application/json' },
+    })
+    globalThis.fetch = async (url, init = {}) => {
+      const u = String(url)
+      if (u === 'https://api456.me/api/user/auth/refresh') {
+        refreshCalls += 1
+        const cookie = String(init.headers?.cookie || init.headers?.Cookie || '')
+        if (!cookie.includes('session=km-session')) return jsonResponse({ success: false, message: '未登录' }, 401)
+        tokenSeq += 1
+        return jsonResponse({
+          success: true,
+          data: {
+            access_token: `km-token-${tokenSeq}`,
+            access_expires_at: Math.floor(Date.now() / 1000) + 900,
+            user: { id: 42, username: 'kmuser', display_name: '可萌测试' },
+            session: { sid: `sid-${tokenSeq}` },
+          },
+        })
+      }
+      if (u === 'https://api456.me/api/user/self') {
+        const auth = String(init.headers?.authorization || init.headers?.Authorization || '')
+        if (!/^Bearer km-token-\d+$/.test(auth)) return jsonResponse({ success: false, message: 'unauthorized' }, 401)
+        return jsonResponse({ success: true, data: { id: 42, username: 'kmuser', display_name: '可萌测试', quota: 125000 } })
+      }
+      if (u.startsWith('https://api456.me/api/user/checkin?month=')) {
+        const auth = String(init.headers?.authorization || init.headers?.Authorization || '')
+        if (!/^Bearer km-token-\d+$/.test(auth)) return jsonResponse({ success: false, message: 'unauthorized' }, 401)
+        return jsonResponse({
+          success: true,
+          data: {
+            enabled: true, today_only: true,
+            today_quota: { remaining: checkedIn ? 10000 : 0 },
+            stats: {
+              checked_in_today: checkedIn,
+              records: checkedIn ? [{ checkin_date: kmToday, quota_awarded: 10000 }] : [],
+            },
+          },
+        })
+      }
+      if (u === 'https://api456.me/api/user/checkin' && String(init.method || 'GET').toUpperCase() === 'POST') {
+        checkinPosts += 1
+        return jsonResponse({ success: false, message: 'Turnstile token is empty' }, 400)
+      }
+      throw new Error('unexpected kemeng fetch: ' + u)
+    }
+    try {
+      ext = createExtendedAccounts({ logger: { info() {}, warn() {}, error() {} } })
+      ext._internals.addOrUpdateAccount('kemeng', {
+        id: 'kemeng-42', label: '可萌测试',
+        credential: { kind: 'cookie', cookie: 'session=km-session; new_api_has_session=1' },
+      })
+      await ext.refresh('kemeng')
+      let view = ext.stateView().providers.find(p => p.id === 'kemeng')
+      check('可萌登录态刷新成功：读取余额 2.5 硬币、今日未签、无模型且渠道 ready',
+        view?.state === 'ready' && view.modelCount === 0 && view.accounts?.length === 1
+        && view.accounts[0].state === 'signed-in' && view.accounts[0].quota?.remaining === 2.5
+        && view.quota?.remaining === 2.5
+        && /今日未签到/.test(String(view.accounts[0].stateDetail || ''))
+        && refreshCalls >= 1,
+        JSON.stringify({ state: view?.state, quota: view?.quota, detail: view?.accounts?.[0]?.stateDetail, refreshCalls }))
+
+      const manual = await ext.checkInProvider('kemeng')
+      check('可萌签到接口只返回人工入口说明，永不自动 POST /api/user/checkin',
+        manual?.supported === false && manual?.needsSite === true && manual?.unavailable === true
+        && manual?.actionUrl === 'https://api456.me/profile'
+        && /手动|打开可萌签到/.test(String(manual?.detail || ''))
+        && checkinPosts === 0,
+        JSON.stringify({ supported: manual?.supported, needsSite: manual?.needsSite, posts: checkinPosts }))
+
+      const all = await ext.checkInAll()
+      check('全局一键签到跳过可萌（不误报已自动签到）',
+        Array.isArray(all?.results) && !all.results.some(r => r.provider === 'kemeng'))
+
+      checkedIn = true
+      const rawBefore = ext._internals.rawState().providers.kemeng
+      rawBefore.accounts[0].credential.accessExpiresAtMs = 0
+      rawBefore.accounts[0].credential.accessToken = 'km-token-expired'
+      const refreshBefore = refreshCalls
+      await ext.refresh('kemeng')
+      view = ext.stateView().providers.find(p => p.id === 'kemeng')
+      check('access_token 过期时自动 refresh；手动签到后刷新显示今日已签到 +0.2 硬币且余额不变',
+        refreshCalls > refreshBefore && view?.quota?.remaining === 2.5
+        && /今日已签到/.test(String(view?.accounts?.[0]?.stateDetail || ''))
+        && /0\.2 硬币/.test(String(view?.accounts?.[0]?.stateDetail || ''))
+        && /24:00 清零/.test(String(view?.accounts?.[0]?.stateDetail || '')),
+        JSON.stringify({ refreshBefore, refreshCalls, detail: view?.accounts?.[0]?.stateDetail, quota: view?.quota }))
+
+      // 失效 Cookie：refresh 返回 401 应让 probe 返回 expired，而不是崩溃。
+      const expiredCred = { kind: 'cookie', cookie: 'session=bad-session' }
+      const probeExpired = await kmMod.createKemengAdapter().probe(expiredCred)
+      check('可萌 Cookie 失效时 probe 返回 expired', probeExpired?.state === 'expired', JSON.stringify(probeExpired))
+    } finally {
+      globalThis.fetch = realFetch
+      try { await ext?.dispose?.() } catch { /* ignore */ }
+      process.env.FREE_MODEL_HUB_HOME = prevHome
+      try { fs.rmSync(kmHome, { recursive: true, force: true }) } catch { /* ignore */ }
     }
   }
 

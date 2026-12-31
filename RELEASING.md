@@ -22,7 +22,7 @@
    ```
 
    没有 git 也可以用 GitHub Desktop 或网页上传整个文件夹。
-3. 打开 `https://github.com/Allusiro/dsh-free-model-hub` 确认 `package.json` 在仓库根目录、`dist/dsh-free-model-hub-0.7.0.tgz` 也在。
+3. 打开 `https://github.com/Allusiro/dsh-free-model-hub` 确认 `package.json` 在仓库根目录、`dist/dsh-free-model-hub-0.8.0.tgz` 也在。
 
 > 仓库不是 monorepo：`package.json` 就在根目录，并声明了 `dsh.bundle.patch`（`cordis.patch.yml`）——这是 `dsh plugin add` / 插件市场判定「可安装」的必要条件，已满足。
 
@@ -31,21 +31,21 @@
 dsh-market 与 awesome-dsh-plugin 的安装链接都指向 Release 附件：
 
 ```
-https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.7.0/dsh-free-model-hub-0.7.0.tgz
+https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.8.0/dsh-free-model-hub-0.8.0.tgz
 ```
 
 任选一种方式：
 
-- **自动（已带 workflow）**：仓库推送标签 `v0.7.0`，`.github/workflows/release.yml` 会在 `windows-latest` 上运行 `scripts/build.ps1`，创建 Release 并上传 `dist/dsh-free-model-hub-0.7.0.tgz`：
+- **自动（已带 workflow）**：仓库推送标签 `v0.8.0`，`.github/workflows/release.yml` 会在 `windows-latest` 上运行 `scripts/build.ps1`，创建 Release 并上传 `dist/dsh-free-model-hub-0.8.0.tgz`：
 
   ```powershell
-  git tag v0.7.0
-  git push origin v0.7.0
+  git tag v0.8.0
+  git push origin v0.8.0
   ```
 
   workflow 会校验标签与 `package.json` 的 `version` 一致。若仓库设置里 Actions 被禁用，改用下面的手动方式。
-- **手动**：GitHub 仓库页 → Releases → Draft a new release → 标签填 `v0.7.0`（新建）→ 标题 `FreeModel Hub v0.7.0` → 正文粘贴 `CHANGELOG.md` 对应段落 → 把 `dist/dsh-free-model-hub-0.7.0.tgz` 拖进附件区 → Publish release。
-- 发布后点开附件链接确认能下载。附件 SHA256 应与本地 `Get-FileHash dist\dsh-free-model-hub-0.7.0.tgz` 一致（Windows 上重新打包的字节数可能与其他系统略有不同，以 Release 附件为准即可）。
+- **手动**：GitHub 仓库页 → Releases → Draft a new release → 标签填 `v0.8.0`（新建）→ 标题 `FreeModel Hub v0.8.0` → 正文粘贴 `CHANGELOG.md` 对应段落 → 把 `dist/dsh-free-model-hub-0.8.0.tgz` 拖进附件区 → Publish release。
+- 发布后点开附件链接确认能下载。附件 SHA256 应与本地 `Get-FileHash dist\dsh-free-model-hub-0.8.0.tgz` 一致（Windows 上重新打包的字节数可能与其他系统略有不同，以 Release 附件为准即可）。
 
 ## 3. 生成并提交「DSH 官方发现页」索引 + dsh-market 条目
 
@@ -66,7 +66,7 @@ node scripts/market-index.mjs --owner Allusiro --repo dsh-free-model-hub --branc
 
 ```powershell
 git add package.json market
-git commit -m "Release index for v0.7.0"
+git commit -m "Release index for v0.8.0"
 git push
 ```
 
@@ -100,7 +100,7 @@ dsh-market 的插件列表来自精选列表 [awesome-dsh-plugin](https://github
    url: https://github.com/Allusiro/dsh-free-model-hub
    name: Allusiro/dsh-free-model-hub
    category: model
-   tarball: https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.7.0/dsh-free-model-hub-0.7.0.tgz
+   tarball: https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.8.0/dsh-free-model-hub-0.8.0.tgz
    description:
      en: 'Aggregate free AI models inside DeepSeek Harness: ...'
      zh: '在 DeepSeek Harness 内聚合免费 AI 模型：...'
@@ -129,10 +129,10 @@ git add package.json market && git commit -m "Switch index to npm source" && git
 
 ## 4. 别人怎么安装（可写进 Release 说明）
 
-> **零额外安装**：只需要装下面任意一种方式对应的这一个插件包；不需要安装 Node.js、pnpm、第三方组件、channel-pack、`dsh-connect-model-gateway` 或任何第三方依赖。四条免费线路免 Key 即用；账号渠道所需的 channel-pack / wasm 已打进 tgz，宿主没有 上游客户端 时会自动以内置（embedded）模式挂载；7 个扩展渠道所需的适配器、浏览器登录与本地 shim 也已打进 `vendor/model-gateway/`；省 Token 所需的压缩与本地应答实现已打进 `src/` 与 `vendor/opencode-client/`。`peerDependencies` 仅声明 DSH 宿主自带的 `@deepseek-ai/*` 内置包，由宿主解析，不会额外下载。
+> **零额外安装**：只需要装下面任意一种方式对应的这一个插件包；不需要安装 Node.js、pnpm、第三方组件、channel-pack、`dsh-connect-model-gateway` 或任何第三方依赖。四条免费线路免 Key 即用；账号渠道所需的 channel-pack / wasm 已打进 tgz，宿主没有 上游客户端 时会自动以内置（embedded）模式挂载；6 个扩展渠道所需的适配器、浏览器登录与本地 shim 也已打进 `vendor/model-gateway/`；省 Token 所需的压缩与本地应答实现已打进 `src/` 与 `vendor/opencode-client/`。`peerDependencies` 仅声明 DSH 宿主自带的 `@deepseek-ai/*` 内置包，由宿主解析，不会额外下载。
 
 1. **dsh-market 一键装**（收录后）：插件市场里搜 FreeModel Hub → 安装。
-2. **插件管理器手动装**：下载 Release 附件 `dsh-free-model-hub-0.7.0.tgz` → DSH 插件管理 → 安装本地包；或命令行（如果装了 `dsh` CLI）：`dsh plugin --profile <profile> add https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.7.0/dsh-free-model-hub-0.7.0.tgz`。
+2. **插件管理器手动装**：下载 Release 附件 `dsh-free-model-hub-0.8.0.tgz` → DSH 插件管理 → 安装本地包；或命令行（如果装了 `dsh` CLI）：`dsh plugin --profile <profile> add https://github.com/Allusiro/dsh-free-model-hub/releases/download/v0.8.0/dsh-free-model-hub-0.8.0.tgz`。
 3. **DSH 官方「发现」索引源**：添加 `https://raw.githubusercontent.com/Allusiro/dsh-free-model-hub/main/market/index.json`。
 4. **直接 GitHub 源码**：`dsh plugin --profile <profile> add github:Allusiro/dsh-free-model-hub`（纯 JS，无需构建）。
 
@@ -145,5 +145,5 @@ git add package.json market && git commit -m "Switch index to npm source" && git
 - [ ] 打包：`powershell -ExecutionPolicy Bypass -File .\scripts\build.ps1` 生成 `dist/dsh-free-model-hub-<version>.tgz`，解包检查含 `package.json`、`index.js`、`client.js`、`cordis.patch.yml`、`icon.svg`、`src/`、`vendor/channel-pack/`、`vendor/model-gateway/`、`vendor/opencode-client/`（含 `LICENSE`、`NOTICE.md`）、`locale/`、`LICENSE`、`CHANGELOG.md`、`README.md`、`docs/`。
 - [ ] `market-index.mjs` 显示「DSH 官方校验器 parseMarketIndex 通过」。
 - [ ] GitHub Release 附件 URL 能下载，文件名与 `dsh-free-model-hub-<version>.tgz` 一致。
-- [ ] 在另一台（或干净 profile 的）DSH 上从 Release tgz / 索引源实际装一次：设置页出现 FreeModel Hub；账号渠道页顶部没有红色 connection 提示；点「添加账号」弹出登录链接；「每日签到 / 免费 API 渠道」区块显示 7 张带图标的扩展渠道卡片（不依赖宿主 connection 服务）；「省 Token」标签页能打开，总开关/档位/子开关保存后刷新仍保留，节省统计显示真实压缩字节。
+- [ ] 在另一台（或干净 profile 的）DSH 上从 Release tgz / 索引源实际装一次：设置页出现 FreeModel Hub；账号渠道页顶部没有红色 connection 提示；点「添加账号」弹出登录链接；「每日签到 / 免费 API 渠道」区块显示 6 张带图标的扩展渠道卡片（不依赖宿主 connection 服务）；「省 Token」标签页能打开，总开关/档位/子开关保存后刷新仍保留，节省统计显示真实压缩字节。
 - [ ] 仓库里搜一遍确认没有本机密钥、`settings.json`、`state.json`、`fmh-channels-*.json`。

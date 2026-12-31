@@ -13,6 +13,7 @@ export const EXTENDED_PROVIDER_IDS = [
   'meoo',
   'workbuddy',
   'lingxi',
+  'kemeng',
 ]
 
 export const EXTENDED_PROVIDERS = [
@@ -114,6 +115,25 @@ export const EXTENDED_PROVIDERS = [
     actionLabel: '打开 WPS 灵犀',
     actionUrl: 'https://lingxi.wps.cn/',
     helpText: '点击「登录账号」后在新窗口用微信/手机号登录 WPS 灵犀',
+    configFields: [],
+  },
+  {
+    id: 'kemeng',
+    name: '可萌中转站',
+    providerDisplayName: '可萌中转站 (api456)',
+    org: '可萌中转站',
+    accent: '#E8792F',
+    note: '每日签到随机领 0.1～0.3 体验硬币（当日 24:00 清零）· 人工验证：打开网页手动签到后刷新读取',
+    dailyNote: '新用户注册赠 5 硬币；每日在控制台「个人中心」签到随机领 0.1～0.3 硬币，签到所得为当日有效体验额度（24:00 清零，不动老余额）。签到受 Cloudflare Turnstile 人机验证保护，插件不能代替验证：点「登录账号」登录可萌后，点「打开可萌签到」在网页手动签到，回到插件点「刷新」即可读取今日是否已签和余额。本渠道只做签到与余额读取，不接入模型调用。',
+    quotaUnit: '硬币',
+    authType: 'browser',
+    loginKind: 'kemeng',
+    claim: true,
+    claimMode: 'manual',
+    actionLabel: '打开可萌签到',
+    actionUrl: 'https://api456.me/profile',
+    helpUrl: 'https://api456.me/profile',
+    helpText: '点击「登录账号」后在新窗口登录可萌控制台；之后可随时打开「个人中心」手动签到，回到本页点「刷新」读取今日状态与余额',
     configFields: [],
   },
   ]

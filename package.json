@@ -1,10 +1,10 @@
 {
   "name": "dsh-free-model-hub",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
   "license": "MIT",
   "author": "FreeModel Hub contributors",
-  "description": "Use free AI models directly inside DeepSeek Harness: keyless free lanes, platform account logins, 5 daily check-in free-credit providers, model multipliers and one-click check-in, token saving, and a local OpenAI-compatible gateway. Install one plugin and go—no extra setup.",
+  "description": "Use free AI models directly inside DeepSeek Harness: keyless free lanes, platform account logins, 6 daily check-in / free-credit providers (one via manual web check-in), model multipliers and one-click check-in, token saving, and a local OpenAI-compatible gateway. Install one plugin and go—no extra setup.",
   "keywords": [
     "deepseek",
     "harness",

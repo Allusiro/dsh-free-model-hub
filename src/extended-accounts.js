@@ -17,6 +17,7 @@ import {
   isExtendedProvider,
 } from './extended-providers.js'
 import { createModelScopeAdapter, createCloudflareAdapter, markModelScopeModelUnavailable } from './extended-adapters.js'
+import { createKemengAdapter, pollKemengLogin, startKemengLogin } from './kemeng.js'
 import { createMeooAdapter } from '../vendor/model-gateway/adapters/meoo.js'
 import { createWorkBuddyAdapter } from '../vendor/model-gateway/adapters/workbuddy.js'
 import { createLingxiAdapter } from '../vendor/model-gateway/adapters/lingxi.js'
@@ -219,6 +220,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     meoo: createMeooAdapter(),
     workbuddy: createWorkBuddyAdapter({ warn }),
     lingxi: createLingxiAdapter(),
+    kemeng: createKemengAdapter(),
   }
 
   // WorkBuddy / Lingxi 需要本地 shim 做协议转换；豆包需要本地 shim 做 SSE 翻译。
@@ -903,6 +905,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     lingxi: pollLingxiLogin,
     raccoon: pollRaccoonLogin,
     doubao: pollDoubaoLogin,
+    kemeng: pollKemengLogin,
   }
 
   async function startLogin(pid) {
@@ -915,6 +918,7 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     else if (pid === 'lingxi') started = await startLingxiLogin()
     else if (pid === 'xiaohuanxiong') started = await startRaccoonLogin()
     else if (pid === 'doubao') started = await startDoubaoLogin()
+    else if (pid === 'kemeng') started = await startKemengLogin()
     else throw new Error('该渠道暂不支持网页登录')
     if (!started || !started.loginId) throw new Error('创建登录会话失败')
     pendingLogins.set(started.loginId, { provider: pid, kind: meta.loginKind })
@@ -979,6 +983,18 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
   async function checkInProvider(pid, accountId) {
     const meta = EXTENDED_PROVIDER_BY_ID[pid]
     if (!meta) throw new Error('未知扩展渠道：' + pid)
+    if (meta.claimMode === 'manual') {
+      return {
+        provider: pid,
+        supported: false,
+        unavailable: true,
+        needsSite: true,
+        detail: '可萌每日签到需要打开网页手动完成 Cloudflare 人机验证；请点「打开可萌签到」，签到后回本页点「刷新」读取今日状态与余额。',
+        actionUrl: meta.actionUrl,
+        actionLabel: meta.actionLabel,
+        results: [],
+      }
+    }
     const adapter = adapters[pid]
     const st = ensureProvider(pid)
     if (!st.enabled) throw new Error(`${meta.name} 渠道已停用`)
@@ -1051,6 +1067,8 @@ export function createExtendedAccounts({ logger, getSettings, recordSavings: rec
     const results = []
     for (const meta of EXTENDED_PROVIDERS) {
       if (!meta.claim) continue
+      // 半自动/人工验证渠道（如可萌）不参与全局一键签到，避免用户误以为后台已代签。
+      if (meta.claimMode === 'manual') continue
       const st = ensureProvider(meta.id)
       const hasAcc = meta.id === 'doubao' ? hasDoubaoCredentials() : st.accounts.length > 0
       if (!st.enabled || !hasAcc) continue
